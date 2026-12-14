@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="assets/benchwiz.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/product.css">
+  <!-- wiz:assets -->
+  <link rel="stylesheet" href="./assets/wiz-shell.css">
+  <!-- /wiz:assets -->
+  <!-- wiz:seo -->
+  <title>BenchWiz | Run Command and Storage Benchmarks</title>
+  <meta name="description" content="Measure commands and sequential file I/O, compare results across repeated runs and save machine-readable BenchWiz reports.">
+  <link rel="canonical" href="https://batchrouter.github.io/BenchWiz/">
+  <meta name="robots" content="max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="BenchWiz">
+  <meta property="og:title" content="BenchWiz | Run Command and Storage Benchmarks">
+  <meta property="og:description" content="Measure commands and sequential file I/O, compare results across repeated runs and save machine-readable BenchWiz reports.">
+  <meta property="og:url" content="https://batchrouter.github.io/BenchWiz/">
+  <meta property="og:image" content="https://batchrouter.github.io/BenchWiz/assets/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="BenchWiz measures repeated command runs and sequential file I/O.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="BenchWiz | Run Command and Storage Benchmarks">
+  <meta name="twitter:description" content="Measure commands and sequential file I/O, compare results across repeated runs and save machine-readable BenchWiz reports.">
+  <meta name="twitter:image" content="https://batchrouter.github.io/BenchWiz/assets/social-card.png">
+  <meta name="twitter:image:alt" content="BenchWiz measures repeated command runs and sequential file I/O.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "url": "https://batchrouter.github.io/BenchWiz/",
+    "description": "Measure commands and sequential file I/O, compare results across repeated runs and save machine-readable BenchWiz reports.",
+    "publisher": {
+      "@type": "Organization",
+      "name": "BatchRouter",
+      "url": "https://batchrouter.com/"
+    },
+    "name": "BenchWiz",
+    "image": "https://batchrouter.github.io/BenchWiz/assets/social-card.png",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": 0
+    }
+  }
+  </script>
+  <!-- /wiz:seo -->
+</head>
+<body data-wiz-product="benchwiz">
+<!-- wiz:header -->
+<header class="wiz-chrome wiz-header" data-wiz-product="benchwiz">
+  <a class="wiz-skip" href="#main">Skip to content</a>
+  <nav class="wiz-frame wiz-nav" aria-label="Main navigation">
+    <a class="wiz-brand" href="./">
+      <img src="./assets/benchwiz.svg" width="32" height="32" alt="">
+      <span>BenchWiz</span>
+    </a>
+    <div class="wiz-nav-links">
+      <a href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+      <a href="https://batchrouter.github.io/DocWiz/benchwiz/">Docs</a>
+      <a href="https://github.com/BatchRouter/BenchWiz">GitHub</a>
+      <a class="wiz-action" href="#install">Install</a>
+    </div>
+  </nav>
+</header>
+<!-- /wiz:header -->
+<main id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="page-title">
+    <div class="frame hero-grid">
+      <div class="hero-copy">
+        <h1 id="page-title">Measure what your commands do.</h1>
+        <p>Time repeated commands, compare alternatives, and measure temporary-file I/O. Use the same raw samples in your own analysis.</p>
+        <div class="actions">
+          <a class="button button-primary" href="#install">Install BenchWiz</a>
+          <a class="button" href="#usage">See commands</a>
+        </div>
+      </div>
+      <figure class="terminal" aria-label="Excerpt of a real BenchWiz write and read timing report">
+        <figcaption>16 MiB temporary-file I/O · report excerpt</figcaption>
+        <pre tabindex="0"><code><span class="prompt">$</span> benchwiz io --size-mib 16 --repeat 3
+3 samples per benchmark, 2 warmup rounds
+
+Sequential write + sync
+  824.78 MiB/s at the median
+
+Sequential read (after write)
+  4099.94 MiB/s at the median</code></pre>
+      </figure>
+    </div>
+  </section>
+  <div class="frame">
+    <section class="section" id="usage" aria-labelledby="usage-title">
+      <h2 id="usage-title">Run a repeatable comparison</h2>
+      <div class="example-grid">
+        <article class="example">
+          <h3>Time a command</h3>
+          <p>Run two warmups and record ten samples. BenchWiz reports the median and spread.</p>
+          <pre tabindex="0"><code>benchwiz run --warmup 2 --repeat 10 -- benchwiz --version</code></pre>
+        </article>
+        <article class="example">
+          <h3>Export raw samples</h3>
+          <p>Write and sync a temporary file, read it back, and emit the recorded durations as JSON.</p>
+          <pre tabindex="0"><code>benchwiz io --directory . --size-mib 16 --json</code></pre>
+        </article>
+      </div>
+      <p><a href="https://batchrouter.github.io/DocWiz/benchwiz/">BenchWiz command reference</a></p>
+    </section>
+    <section class="section" aria-labelledby="feature-title">
+      <h2 id="feature-title">Keep the measurements</h2>
+      <div class="feature-grid">
+        <article class="feature">
+          <h3>Repeated command timing</h3>
+          <p>Alternate starting commands during comparisons to spread order effects across runs. Each measured command must exit successfully.</p>
+        </article>
+        <article class="feature">
+          <h3>Median, MAD and p95</h3>
+          <p>Compare the typical time, the median absolute deviation and the 95th percentile. Retain every sample in JSON.</p>
+        </article>
+        <article class="feature">
+          <h3>Disposable I/O fixture</h3>
+          <p>Write and sync deterministic bytes to an exclusive temporary file. The immediate read can use the filesystem cache.</p>
+        </article>
+      </div>
+    </section>
+    <section class="section" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install BenchWiz</h2>
+      <p>BenchWiz v0.1.0 provides portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
+      <div class="install-grid">
+        <article class="install-card">
+          <h3>Windows x64</h3>
+          <p>Run in 64-bit PowerShell.</p>
+          <pre tabindex="0"><code>Invoke-WebRequest https://batchrouter.github.io/BenchWiz/install.ps1 -OutFile install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.1.0
+&amp; &quot;$env:LOCALAPPDATA\BenchWiz\benchwiz.exe&quot; --version</code></pre>
+        </article>
+        <article class="install-card">
+          <h3>macOS and Linux</h3>
+          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple Silicon. Linux packages target x86-64 with glibc.</p>
+          <pre tabindex="0"><code>curl -fsSLo install.sh https://batchrouter.github.io/BenchWiz/install.sh
+sh ./install.sh v0.1.0
+&quot;${XDG_BIN_HOME:-$HOME/.local/bin}/benchwiz&quot; --version</code></pre>
+        </article>
+      </div>
+      <p>Add <code>%LOCALAPPDATA%\BenchWiz</code> on Windows or <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> on macOS and Linux to your <code>PATH</code> to use <code>benchwiz</code> by name.</p>
+      <h3 class="notes">Portable archives</h3>
+      <ul class="downloads" role="list">
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.1.0/benchwiz-0.1.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.1.0/benchwiz-0.1.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.1.0/benchwiz-0.1.0-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.1.0/benchwiz-0.1.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.1.0/SHA256SUMS">SHA256SUMS</a></li>
+      </ul>
+      <p>Extract an archive to run <code>benchwiz</code> directly, or <a href="https://github.com/BatchRouter/BenchWiz#build-from-source">build BenchWiz from source</a>.</p>
+    </section>
+    <section class="section" id="benchmarks" aria-labelledby="benchmarks-title">
+      <h2 id="benchmarks-title">Startup and temporary-file I/O</h2>
+      <p>The case study timed launching BenchWiz with --version and --help, then measured a 16 MiB write plus sync and an immediate read.</p>
+      <div class="study">
+        <figure class="chart">
+          <img src="assets/command-and-io-timings.svg" alt="Sample distributions for command startup and temporary-file I/O. The adjacent table gives each median and p95." loading="lazy">
+          <figcaption>Dots represent individual samples. Diamonds mark medians.</figcaption>
+        </figure>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Benchmark measurements">
+          <table>
+            <caption>Startup and I/O elapsed time</caption>
+            <thead><tr><th scope="col">Workload</th><th scope="col" class="num">Median</th><th scope="col" class="num">p95</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Launch --version</th><td class="num">242.04 ms</td><td class="num">1,010.45 ms</td></tr>
+              <tr><th scope="row">Launch --help</th><td class="num">251.19 ms</td><td class="num">650.34 ms</td></tr>
+              <tr><th scope="row">Write and sync 16 MiB</th><td class="num">22.40 ms</td><td class="num">37.19 ms</td></tr>
+              <tr><th scope="row">Read 16 MiB immediately</th><td class="num">4.72 ms</td><td class="num">6.95 ms</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p>BenchWiz 0.1.0 collected 50 startup samples per command and 20 I/O samples per operation on a Windows 11 desktop. The 9.15 ms startup median difference was smaller than either median absolute deviation.</p>
+      <p class="notes"><a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/README.md">Method and reproduction</a> <a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/commands.json">Startup samples</a> <a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/io.json">I/O samples</a></p>
+    </section>
+  </div>
+</main>
+<!-- wiz:footer -->
+<footer class="wiz-chrome wiz-footer" data-wiz-product="benchwiz">
+  <div class="wiz-frame wiz-footer-inner">
+    <div class="wiz-footer-identity">
+      <a class="wiz-footer-home" href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+      <p>Made by <a href="https://batchrouter.com">BatchRouter</a></p>
+    </div>
+    <div class="wiz-footer-nav">
+      <nav aria-label="Wiz projects">
+        <ul class="wiz-footer-list" role="list">
+          <li><a href="https://batchrouter.github.io/StartWiz/">StartWiz</a></li>
+          <li><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a></li>
+          <li><a href="https://batchrouter.github.io/SearchWiz/">SearchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a></li>
+          <li><a href="https://batchrouter.github.io/ZipWiz/">ZipWiz</a></li>
+          <li><a href="https://batchrouter.github.io/McpWiz/">McpWiz</a></li>
+          <li><a href="https://batchrouter.github.io/CoreWiz/">CoreWiz</a></li>
+          <li><a href="https://batchrouter.github.io/DiskWiz/">DiskWiz</a></li>
+          <li><a href="https://batchrouter.github.io/ApiWiz/">ApiWiz</a></li>
+          <li><a href="https://batchrouter.github.io/GrepWiz/">GrepWiz</a></li>
+          <li><a href="https://batchrouter.github.io/HashWiz/">HashWiz</a></li>
+          <li><a href="https://batchrouter.github.io/WatchWiz/">WatchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/BenchWiz/" aria-current="page">BenchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/DocWiz/">DocWiz</a></li>
+        </ul>
+      </nav>
+      <nav class="wiz-project-links" aria-label="Project links">
+        <ul class="wiz-footer-list" role="list">
+          <li><a href="https://github.com/BatchRouter/BenchWiz">Source</a></li>
+          <li><a href="https://github.com/BatchRouter/BenchWiz/issues">Report an issue</a></li>
+          <li><a href="https://github.com/BatchRouter/BenchWiz/blob/main/LICENSE">License</a></li>
+          <li><a href="./sitemap.xml">Sitemap</a></li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+</footer>
+<!-- /wiz:footer -->
+</body>
+</html>
