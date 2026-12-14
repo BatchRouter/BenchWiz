@@ -6,7 +6,7 @@ rust-version = "1.85"
 description = "Benchmark explicit commands and temporary-file I/O"
 license = "Apache-2.0"
 repository = "https://github.com/BatchRouter/BenchWiz"
-homepage = "https://batchrouter.github.io/DocWiz/benchwiz/"
+homepage = "https://batchrouter.github.io/BenchWiz/"
 categories = ["command-line-utilities", "development-tools::profiling"]
 keywords = ["benchmark", "timing", "statistics", "cli"]
 
