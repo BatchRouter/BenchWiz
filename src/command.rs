@@ -113,7 +113,7 @@ mod platform {
     use crate::AppResult;
     use nix::errno::Errno;
     use nix::fcntl::OFlag;
-    use nix::spawn::{PosixSpawnAttr, PosixSpawnFileActions, PosixSpawnFlags, posix_spawnp};
+    use nix::spawn::{PosixSpawnAttr, PosixSpawnFileActions, PosixSpawnFlags, posix_spawn};
     use nix::sys::signal::{SigSet, Signal};
     use nix::sys::stat::Mode;
     use nix::sys::wait::{WaitStatus, waitpid};
@@ -157,27 +157,51 @@ mod platform {
         }
     }
 
-    pub struct Command(Vec<CString>);
+    pub struct Command {
+        argv: Vec<CString>,
+        candidates: Vec<CString>,
+    }
 
     impl Command {
         pub fn new(argv: &[OsString]) -> AppResult<Self> {
+            // Some platforms implement a shell fallback for posix_spawnp on
+            // ENOEXEC. Resolve PATH candidates ourselves and spawn directly.
+            let candidates = if argv[0].as_bytes().contains(&b'/') {
+                vec![CString::new(argv[0].as_bytes())?]
+            } else {
+                let path = env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin".into());
+                env::split_paths(&path)
+                    .map(|dir| CString::new(dir.join(&argv[0]).into_os_string().into_vec()))
+                    .collect::<Result<Vec<_>, _>>()?
+            };
             let argv = argv
                 .iter()
                 .map(|argument| CString::new(argument.as_bytes()))
                 .collect::<Result<_, _>>()?;
-            Ok(Self(argv))
+            Ok(Self { argv, candidates })
         }
 
         pub fn run(&mut self, context: &Context) -> AppResult<()> {
-            // Unlike execvp, posix_spawnp does not run an unrecognized
-            // executable as a shell script.
-            let pid = posix_spawnp(
-                &self.0[0],
-                &context.actions,
-                &context.attributes,
-                &self.0,
-                &context.environment,
-            )?;
+            let mut last = Errno::ENOENT;
+            let mut child = None;
+            for candidate in &self.candidates {
+                match posix_spawn(
+                    candidate.as_c_str(),
+                    &context.actions,
+                    &context.attributes,
+                    &self.argv,
+                    &context.environment,
+                ) {
+                    Ok(pid) => {
+                        child = Some(pid);
+                        break;
+                    }
+                    Err(Errno::ENOENT | Errno::ENOTDIR) => continue,
+                    Err(Errno::EACCES) => last = Errno::EACCES,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            let pid = child.ok_or(last)?;
             loop {
                 match waitpid(pid, None) {
                     Ok(WaitStatus::Exited(_, 0)) => return Ok(()),
