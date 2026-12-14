@@ -1,0 +1,22 @@
+[package]
+name = "benchwiz"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Benchmark explicit commands and temporary-file I/O"
+license = "Apache-2.0"
+repository = "https://github.com/BatchRouter/BenchWiz"
+homepage = "https://batchrouter.github.io/DocWiz/benchwiz/"
+categories = ["command-line-utilities", "development-tools::profiling"]
+keywords = ["benchmark", "timing", "statistics", "cli"]
+
+[workspace]
+
+[dependencies]
+clap = { version = "=4.5.61", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.20"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["fs", "process", "signal", "term"] }
