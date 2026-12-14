@@ -220,6 +220,14 @@ fn executable_text_without_a_shebang_is_not_run_through_a_shell() {
     ]);
     assert_eq!(failed.status.code(), Some(1));
     assert!(!marker.exists());
+    let lookup = Command::new(env!("CARGO_BIN_EXE_benchwiz"))
+        .env("PATH", directory.path())
+        .args(["run", "--warmup", "0", "--repeat", "1", "--", "plain-text"])
+        .arg(&marker)
+        .output()
+        .unwrap();
+    assert_eq!(lookup.status.code(), Some(1));
+    assert!(!marker.exists());
 }
 
 #[cfg(windows)]
