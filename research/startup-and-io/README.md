@@ -1,3 +1,5 @@
+<p align="center"><img src="../../.github/wiz-mark.svg" width="64" height="64" alt="BenchWiz"></p>
+
 # Command startup and temporary-file I/O
 
 [BenchWiz](../../README.md)

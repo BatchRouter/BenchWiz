@@ -1,14 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="benchwiz-tile" x1="6" y1="3" x2="53" y2="62" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#bde8b6"/>
-      <stop offset=".52" stop-color="#9bdc91"/>
-      <stop offset="1" stop-color="#88c180"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#benchwiz-tile)"/>
-  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#fff" stroke-opacity=".33"/>
-  <g color="#131b14" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M15 38a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v10H15Zm12-9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v19H27Zm12-10a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v29H39Z" fill="currentColor" stroke="none"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><path fill="#213960" d="M2 20a14 14 0 1 1 28 0v3a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5Z"/><path fill="#73C6FF" d="M2 20a14 14 0 1 1 28 0v1H2Z"/><path fill="#14294A" d="M5 20a11 11 0 1 1 22 0Z"/><path fill="#16ACAB" d="M5 20a11 11 0 0 1 5.2-9.4l2 3.4a7 7 0 0 0-3.2 6Z"/><path fill="#FFE375" d="M11.5 9.9a11 11 0 0 1 9-.1l-1.7 3.6a7 7 0 0 0-5.7.1Z"/><path fill="#FA645B" d="M21.9 10.5A11 11 0 0 1 27 20h-4a7 7 0 0 0-3.2-5.9Z"/><path fill="#F7FBFF" d="m14.1 18.4 8.3-5.5-4.9 8.7Z"/><circle cx="16" cy="20" r="2.45" fill="#FFF3D6"/><rect x="9" y="23.4" width="9.3" height="2.3" rx="1.15" fill="#6BE4BD"/><rect x="21" y="23.4" width="2.9" height="2.3" rx="1.15" fill="#FFE375"/></svg>
