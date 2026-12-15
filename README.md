@@ -1,6 +1,6 @@
-<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> BenchWiz</h1>
-
-Time a command twice, then find out whether the difference holds across twenty runs.
+<p align="center"><img src=".github/wiz-mark.svg" width="96" height="96" alt=""></p>
+<h1 align="center">BenchWiz</h1>
+<p align="center">Time a command twice, then find out whether the difference holds across twenty runs.</p>
 
 ## Install
 
