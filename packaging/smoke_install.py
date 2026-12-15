@@ -46,7 +46,8 @@ def smoke_install(archive, target):
     contents = checked_contents(archive, target)
     tag = "v" + manifest_version()
     with tempfile.TemporaryDirectory(prefix=f"{BINARY}-installer-") as temp:
-        work = Path(temp)
+        # Windows shortcuts expand 8.3 profile aliases such as RUNNER~1.
+        work = Path(temp).resolve()
         downloads = work / "release files"
         downloads.mkdir()
         local_archive = downloads / archive.name
