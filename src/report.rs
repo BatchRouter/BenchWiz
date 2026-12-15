@@ -22,9 +22,9 @@ pub enum Mode {
 pub struct Report {
     schema_version: u32,
     mode: Mode,
-    warmup: u32,
-    repeat: u32,
-    benchmarks: Vec<Benchmark>,
+    pub(crate) warmup: u32,
+    pub(crate) repeat: u32,
+    pub(crate) benchmarks: Vec<Benchmark>,
 }
 
 impl Report {
@@ -75,7 +75,7 @@ impl Report {
     }
 }
 
-fn display_time(nanos: f64) -> String {
+pub(crate) fn display_time(nanos: f64) -> String {
     if nanos >= NANOS_PER_SECOND {
         format!("{:.3} s", nanos / NANOS_PER_SECOND)
     } else if nanos >= 1_000_000.0 {
@@ -89,11 +89,11 @@ fn display_time(nanos: f64) -> String {
 
 #[derive(Serialize)]
 pub struct Benchmark {
-    label: String,
-    samples_ns: Vec<u64>,
-    statistics: Statistics,
+    pub(crate) label: String,
+    pub(crate) samples_ns: Vec<u64>,
+    pub(crate) statistics: Statistics,
     #[serde(skip_serializing_if = "Option::is_none")]
-    relative_to_first: Option<f64>,
+    pub(crate) relative_to_first: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     bytes_per_sample: Option<usize>,
 }
@@ -110,7 +110,7 @@ impl Benchmark {
         }
     }
 
-    fn median_mib_per_second(&self) -> Option<f64> {
+    pub(crate) fn median_mib_per_second(&self) -> Option<f64> {
         let bytes = self.bytes_per_sample?;
         let median = self.statistics.median_ns;
         if median > 0.0 {
@@ -122,12 +122,12 @@ impl Benchmark {
 }
 
 #[derive(Serialize)]
-struct Statistics {
-    median_ns: f64,
-    mad_ns: f64,
-    p95_ns: u64,
-    min_ns: u64,
-    max_ns: u64,
+pub(crate) struct Statistics {
+    pub(crate) median_ns: f64,
+    pub(crate) mad_ns: f64,
+    pub(crate) p95_ns: u64,
+    pub(crate) min_ns: u64,
+    pub(crate) max_ns: u64,
 }
 
 impl Statistics {
