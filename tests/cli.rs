@@ -251,3 +251,43 @@ fn windows_batch_scripts_are_rejected_without_invoking_cmd() {
     assert!(String::from_utf8_lossy(&failed.stderr).contains("use a Windows executable"));
     assert!(!marker.exists());
 }
+
+#[test]
+fn canonical_command_keeps_legacy_report_schema_and_both_cli_names() {
+    let bwiz = env!("CARGO_BIN_EXE_bwiz");
+    let help = Command::new(bwiz).arg("--help").output().unwrap();
+    let help_text = String::from_utf8_lossy(&help.stdout);
+    assert!(help.status.success());
+    assert!(help_text.contains("Usage: bwiz "));
+    assert!(help_text.contains("bwiz desktop"));
+    assert!(help_text.contains("bwiz compare"));
+    let legacy_help = run(&["--help"]);
+    assert!(String::from_utf8_lossy(&legacy_help.stdout).contains("Usage: benchwiz "));
+    let noninteractive = Command::new(bwiz).output().unwrap();
+    assert_eq!(noninteractive.status.code(), Some(2));
+
+    let timed = Command::new(bwiz)
+        .args([
+            "command",
+            "--warmup",
+            "0",
+            "--repeat",
+            "1",
+            "--json",
+            "--",
+            BENCHWIZ,
+            "--version",
+        ])
+        .output()
+        .unwrap();
+    let result = report(timed);
+    assert_eq!(result["schema_version"], 1);
+    assert_eq!(result["mode"], "run");
+    assert_eq!(
+        result["benchmarks"][0]["samples_ns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

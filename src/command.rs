@@ -1,9 +1,18 @@
-use crate::{AppResult, Benchmark, Sampling, report::nanos};
+use crate::{
+    AppResult, Benchmark, Sampling,
+    progress::{Progress, checkpoint},
+    report::nanos,
+};
 use std::ffi::OsString;
 use std::time::Instant;
 
-pub fn measure(commands: &[&[OsString]], sampling: Sampling) -> AppResult<Vec<Benchmark>> {
-    let context = platform::Context::new()?;
+pub fn measure(
+    commands: &[&[OsString]],
+    sampling: Sampling,
+    progress: Option<&Progress>,
+) -> AppResult<Vec<Benchmark>> {
+    checkpoint(progress)?;
+    let context = platform::Context::new(progress.is_some())?;
     let mut cases = commands
         .iter()
         .map(|argv| Case::new(argv, sampling.repeat))
@@ -13,8 +22,9 @@ pub fn measure(commands: &[&[OsString]], sampling: Sampling) -> AppResult<Vec<Be
         let start = round as usize % cases.len();
         let (first, last) = cases.split_at_mut(start);
         for case in last.iter_mut().chain(first) {
+            checkpoint(progress)?;
             let started = Instant::now();
-            let status = case.command.run(&context);
+            let status = case.command.run(&context, progress);
             let elapsed = started.elapsed();
             if let Err(error) = status {
                 let (phase, number) = sampling.phase(round);
@@ -22,6 +32,9 @@ pub fn measure(commands: &[&[OsString]], sampling: Sampling) -> AppResult<Vec<Be
             }
             if record {
                 case.samples.push(nanos(elapsed));
+            }
+            if let Some(progress) = progress {
+                progress.advance();
             }
         }
         Ok(())
@@ -41,7 +54,7 @@ struct Case {
 
 impl Case {
     fn new(argv: &[OsString], repeat: u32) -> AppResult<Self> {
-        if argv[0].is_empty() {
+        if argv.first().is_none_or(|program| program.is_empty()) {
             return Err("program name cannot be empty".into());
         }
         let label = argv
@@ -60,16 +73,23 @@ impl Case {
 
 #[cfg(windows)]
 mod platform {
-    use crate::AppResult;
+    use crate::{AppResult, progress::Progress};
     use std::ffi::OsString;
+    use std::os::windows::{
+        io::{AsHandle, AsRawHandle},
+        process::CommandExt,
+    };
     use std::path::Path;
     use std::process::{self, Stdio};
+    use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, TerminateProcess};
 
-    pub struct Context;
+    pub struct Context {
+        desktop: bool,
+    }
 
     impl Context {
-        pub fn new() -> AppResult<Self> {
-            Ok(Self)
+        pub fn new(desktop: bool) -> AppResult<Self> {
+            Ok(Self { desktop })
         }
     }
 
@@ -79,14 +99,12 @@ mod platform {
         pub fn new(argv: &[OsString]) -> AppResult<Self> {
             // Rust's Windows launcher sends batch files to cmd.exe. Restrict
             // extensions to native programs, including implicit .exe lookup.
-            if let Some(extension) = Path::new(&argv[0]).extension() {
-                if !(extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com"))
-                {
-                    return Err(
-                        "use a Windows executable (.exe or .com), or omit the .exe extension"
-                            .into(),
-                    );
-                }
+            if let Some(extension) = Path::new(&argv[0]).extension()
+                && !(extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com"))
+            {
+                return Err(
+                    "use a Windows executable (.exe or .com), or omit the .exe extension".into(),
+                );
             }
             let mut command = process::Command::new(&argv[0]);
             command
@@ -97,8 +115,28 @@ mod platform {
             Ok(Self(command))
         }
 
-        pub fn run(&mut self, _context: &Context) -> AppResult<()> {
-            let status = self.0.status()?;
+        pub fn run(&mut self, context: &Context, progress: Option<&Progress>) -> AppResult<()> {
+            if context.desktop {
+                self.0.creation_flags(CREATE_NO_WINDOW);
+            }
+            let mut child = self.0.spawn()?;
+            let _guard = if let Some(progress) = progress {
+                let handle = match child.as_handle().try_clone_to_owned() {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(error.into());
+                    }
+                };
+                Some(progress.watch(move || {
+                    // The duplicate keeps the original process object alive even if it exits.
+                    unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
+                }))
+            } else {
+                None
+            };
+            let status = child.wait()?;
             match status.code() {
                 Some(0) => Ok(()),
                 Some(code) => Err(format!("exit status: {code}").into()),
@@ -110,11 +148,11 @@ mod platform {
 
 #[cfg(unix)]
 mod platform {
-    use crate::AppResult;
+    use crate::{AppResult, progress::Progress};
     use nix::errno::Errno;
     use nix::fcntl::OFlag;
     use nix::spawn::{PosixSpawnAttr, PosixSpawnFileActions, PosixSpawnFlags, posix_spawn};
-    use nix::sys::signal::{SigSet, Signal};
+    use nix::sys::signal::{SigSet, Signal, killpg};
     use nix::sys::stat::Mode;
     use nix::sys::wait::{WaitStatus, waitpid};
     use std::env;
@@ -128,7 +166,7 @@ mod platform {
     }
 
     impl Context {
-        pub fn new() -> AppResult<Self> {
+        pub fn new(desktop: bool) -> AppResult<Self> {
             let mut actions = PosixSpawnFileActions::init()?;
             for (fd, mode) in [
                 (0, OFlag::O_RDONLY),
@@ -141,7 +179,12 @@ mod platform {
             let mut signals = SigSet::empty();
             signals.add(Signal::SIGPIPE);
             attributes.set_sigdefault(&signals)?;
-            attributes.set_flags(PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF)?;
+            let mut flags = PosixSpawnFlags::POSIX_SPAWN_SETSIGDEF;
+            if desktop {
+                attributes.set_pgroup(nix::unistd::Pid::from_raw(0))?;
+                flags |= PosixSpawnFlags::POSIX_SPAWN_SETPGROUP;
+            }
+            attributes.set_flags(flags)?;
             let environment = env::vars_os()
                 .map(|(mut key, value)| {
                     key.push("=");
@@ -181,7 +224,7 @@ mod platform {
             Ok(Self { argv, candidates })
         }
 
-        pub fn run(&mut self, context: &Context) -> AppResult<()> {
+        pub fn run(&mut self, context: &Context, progress: Option<&Progress>) -> AppResult<()> {
             let mut last = Errno::ENOENT;
             let mut child = None;
             for candidate in &self.candidates {
@@ -202,6 +245,15 @@ mod platform {
                 }
             }
             let pid = child.ok_or(last)?;
+            if let Some(progress) = progress {
+                let guard = progress.watch(move || {
+                    let _ = killpg(pid, Signal::SIGKILL);
+                });
+                // Keep the child PID reserved until the cancellation callback is
+                // cleared. This prevents a concurrent signal reaching a reused PID.
+                wait_before_reaping(pid);
+                drop(guard);
+            }
             loop {
                 match waitpid(pid, None) {
                     Ok(WaitStatus::Exited(_, 0)) => return Ok(()),
@@ -214,6 +266,26 @@ mod platform {
                     Ok(_) | Err(Errno::EINTR) => {}
                     Err(error) => return Err(error.into()),
                 }
+            }
+        }
+    }
+
+    fn wait_before_reaping(pid: nix::unistd::Pid) {
+        use nix::libc;
+        loop {
+            let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+            // The info object is output-only and waitid leaves the exited child
+            // available for the normal waitpid below.
+            let result = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    pid.as_raw() as libc::id_t,
+                    info.as_mut_ptr(),
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            if result == 0 || Errno::last() != Errno::EINTR {
+                break;
             }
         }
     }
