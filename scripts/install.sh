@@ -60,19 +60,27 @@ if [ "${actual%% *}" != "$digest" ]; then
     exit 1
 fi
 
-tar -xzf "$scratch/$archive" -C "$scratch" benchwiz
-if [ "$("$scratch/benchwiz" --version)" != "benchwiz $version" ]; then
-    printf 'The downloaded executable did not report benchwiz %s.\n' "$version" >&2
-    exit 1
-fi
+case "$version" in
+    0.1.0|0.1.1) binaries="benchwiz" ;;
+    *) binaries="bwiz benchwiz" ;;
+esac
+for name in $binaries; do
+    tar -xzf "$scratch/$archive" -C "$scratch" "$name"
+    if [ "$("$scratch/$name" --version)" != "$name $version" ]; then
+        printf 'The downloaded executable did not report %s %s.\n' "$name" "$version" >&2
+        exit 1
+    fi
+    if [ -d "$bin_dir/$name" ]; then
+        printf 'The installation destination %s is a directory.\n' "$bin_dir/$name" >&2
+        exit 1
+    fi
+done
 mkdir -p "$bin_dir"
-if [ -d "$bin_dir/benchwiz" ]; then
-    printf 'The installation destination %s is a directory.\n' "$bin_dir/benchwiz" >&2
-    exit 1
-fi
-staged=$(mktemp "$bin_dir/.benchwiz.XXXXXXXX")
-cp "$scratch/benchwiz" "$staged"
-chmod 755 "$staged"
-mv -f "$staged" "$bin_dir/benchwiz"
-staged=
-printf 'Installed %s\n' "$bin_dir/benchwiz"
+for name in $binaries; do
+    staged=$(mktemp "$bin_dir/.$name.XXXXXXXX")
+    cp "$scratch/$name" "$staged"
+    chmod 755 "$staged"
+    mv -f "$staged" "$bin_dir/$name"
+    staged=
+    printf 'Installed %s\n' "$bin_dir/$name"
+done

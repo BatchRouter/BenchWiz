@@ -50,6 +50,15 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "$RUST_TARGET"
           printf 'RUSTUP_TOOLCHAIN=%s\n' "$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+      - name: Install Linux desktop build and test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dbus-x11 desktop-file-utils libegl1-mesa-dev libgl1-mesa-dev libgl1-mesa-dri \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxcb-render0-dev libxcb-shape0-dev \
+            libxcb-xfixes0-dev xvfb xauth xdotool
       - name: Check the Cargo package version
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
@@ -63,10 +72,19 @@ jobs:
           rustup component add rustfmt clippy
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets --target "$RUST_TARGET" -- -D warnings
-      - name: Test and build the native binary
+      - name: Test and build the native binaries
         run: |
           cargo test --locked --release --all-targets --target "$RUST_TARGET"
-          cargo build --locked --release --bin benchwiz --target "$RUST_TARGET"
+          cargo build --locked --release --bins --target "$RUST_TARGET"
+      - name: Open the Linux desktop on a virtual display
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a bash -euo pipefail -c '
+            "$1" desktop &
+            child=$!
+            trap "kill $child 2>/dev/null || true" EXIT
+            timeout 20s xdotool search --sync --onlyvisible --name "^BenchWiz$"
+          ' _ "target/$RUST_TARGET/release/bwiz"
       - name: Build and verify the portable archive
         id: package
         run: |

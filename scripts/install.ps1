@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [string] $Tag
+    [string] $Tag,
+    [switch] $NoPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,9 +17,8 @@ $version = $Tag.Substring(1)
 $archive = "benchwiz-$version-x86_64-pc-windows-msvc.zip"
 $release = "https://github.com/BatchRouter/BenchWiz/releases/download/$Tag"
 $directory = Join-Path $env:LOCALAPPDATA 'BenchWiz'
-$destination = Join-Path $directory 'benchwiz.exe'
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('benchwiz-install-' + [Guid]::NewGuid().ToString('N'))
-$staged = Join-Path $directory ('.benchwiz-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+$staged = $null
 
 function Receive-ReleaseFile([string] $Url, [string] $Path) {
     curl.exe -q --proto '=https' --proto-redir '=https' --fail --silent --show-error `
@@ -60,22 +60,83 @@ try {
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($download, $scratch)
-    $binary = Join-Path $scratch 'benchwiz.exe'
-    $reported = & $binary --version
-    if ($LASTEXITCODE -ne 0 -or $reported -cne "benchwiz $version") {
-        throw "The downloaded executable did not report benchwiz $version."
+    $commands = if ($version -in @('0.1.0', '0.1.1')) { @('benchwiz') } else { @('bwiz', 'benchwiz') }
+    foreach ($name in $commands) {
+        $binary = Join-Path $scratch "$name.exe"
+        $reported = & $binary --version
+        if ($LASTEXITCODE -ne 0 -or $reported -cne "$name $version") {
+            throw "The downloaded executable did not report $name $version."
+        }
+        if ([IO.Directory]::Exists((Join-Path $directory "$name.exe"))) {
+            throw "The installation destination $directory\$name.exe is a directory."
+        }
     }
+
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
-    Copy-Item -LiteralPath $binary -Destination $staged
-    if ([IO.File]::Exists($destination)) {
-        [IO.File]::Replace($staged, $destination, [NullString]::Value)
-    } else {
-        [IO.File]::Move($staged, $destination)
+    foreach ($name in $commands) {
+        $destination = Join-Path $directory "$name.exe"
+        $binary = Join-Path $scratch "$name.exe"
+        $staged = Join-Path $directory (".$name-" + [Guid]::NewGuid().ToString('N') + '.tmp')
+        Copy-Item -LiteralPath $binary -Destination $staged
+        if ([IO.File]::Exists($destination)) {
+            [IO.File]::Replace($staged, $destination, [NullString]::Value)
+        } else {
+            [IO.File]::Move($staged, $destination)
+        }
+        $staged = $null
+        Write-Output "Installed $destination"
     }
-    Write-Output "Installed $destination"
+
+    if ($commands -contains 'bwiz') {
+        $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+        New-Item -ItemType Directory -Path $startMenu -Force | Out-Null
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut((Join-Path $startMenu 'BenchWiz.lnk'))
+        $shortcut.TargetPath = Join-Path $directory 'bwiz.exe'
+        $shortcut.Arguments = 'desktop'
+        $shortcut.WorkingDirectory = $directory
+        $shortcut.Description = 'Open BenchWiz'
+        $shortcut.Save()
+    }
+
+    if (!$NoPath) {
+        $environment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+        try {
+            $userPath = [string] $environment.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $present = $userPath -split ';' | Where-Object {
+                [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\') -ieq $directory.TrimEnd('\')
+            }
+            if (!$present) {
+                $newPath = if ($userPath) { "$($userPath.TrimEnd(';'));$directory" } else { $directory }
+                $kind = if ($environment.GetValueNames() -icontains 'Path') {
+                    $environment.GetValueKind('Path')
+                } else {
+                    [Microsoft.Win32.RegistryValueKind]::ExpandString
+                }
+                $environment.SetValue('Path', $newPath, $kind)
+            }
+        } finally {
+            $environment.Dispose()
+        }
+        if (!$present) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class BenchWizShell {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wparam,
+        string lparam, uint flags, uint timeout, out UIntPtr result);
+}
+"@
+            $result = [UIntPtr]::Zero
+            [BenchWizShell]::SendMessageTimeout([IntPtr]0xffff, 0x001a, [UIntPtr]::Zero,
+                'Environment', 2, 1000, [ref]$result) | Out-Null
+            Write-Output 'Open a new terminal to use the installed commands.'
+        }
+    }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
-    if (Test-Path -LiteralPath $staged) {
+    if ($staged -and (Test-Path -LiteralPath $staged)) {
         Remove-Item -LiteralPath $staged -Force
     }
 }
