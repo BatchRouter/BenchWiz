@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="benchwiz-tile" x1="6" y1="3" x2="53" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#bde8b6"/>
+      <stop offset=".52" stop-color="#9bdc91"/>
+      <stop offset="1" stop-color="#88c180"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#benchwiz-tile)"/>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#fff" stroke-opacity=".33"/>
+  <g color="#131b14" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M15 38a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v10H15Zm12-9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v19H27Zm12-10a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v29H39Z" fill="currentColor" stroke="none"/>
+  </g>
+</svg>
