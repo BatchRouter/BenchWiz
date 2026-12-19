@@ -4,11 +4,12 @@
 
 ## Install
 
-**[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/BenchWiz-Setup.ewz)**
+**[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
 Windows x64 · macOS Intel and Apple Silicon · Linux x64.
 
-Open the file with [ExeWiz](https://github.com/BatchRouter/ExeWiz). StartWiz opens with BenchWiz selected and downloads it after you confirm. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick BenchWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
+
 
 ---
 
@@ -63,7 +64,7 @@ bwiz io --directory . --size-mib 16
 bwiz io --json
 ```
 
-The first `--` ends BenchWiz�s options. Everything after it is the program and the arguments to pass. In comparisons, a standalone `:::` starts another command. Quote paths and individual arguments as your terminal requires. Existing scripts can continue using `benchwiz`.
+The first `--` ends BenchWiz's options. Everything after it is the program and the arguments to pass. In comparisons, a standalone `:::` starts another command. Quote paths and individual arguments as your terminal requires. Existing scripts can continue using `benchwiz`.
 
 ## Features
 
