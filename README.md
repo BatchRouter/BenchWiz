@@ -45,7 +45,9 @@ The standalone Windows installer creates the BenchWiz Start menu shortcut and ad
 
 [Website](https://batchrouter.github.io/BenchWiz/) · [Downloads](https://github.com/BatchRouter/BenchWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/benchwiz/) · [Contribute](CONTRIBUTING.md)
 
-## Desktop
+## Quick start
+
+### Desktop
 
 Open **BenchWiz** from the Windows Start menu or run `bwiz desktop`. An interactive `bwiz` with no arguments also opens the app.
 
@@ -54,7 +56,7 @@ Open **BenchWiz** from the Windows Start menu or run `bwiz desktop`. An interact
 - Set warmups and trials, then run. Compare the sample distributions, median, MAD, p95, range and file throughput. Export JSON to save the complete report with every sample.
 - Press **Ctrl+Enter** to run, **Esc** to cancel, and **Ctrl+E** to export. On macOS, use **Command** for the run and export shortcuts. Cancellation stops the measured command or waits for the current I/O call to return.
 
-## Terminal
+### Terminal
 
 ```sh
 bwiz --help
