@@ -22,7 +22,7 @@ pub fn run() -> eframe::Result<()> {
     eframe::run_native(
         "BenchWiz",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
+            viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
                 .with_icon(egui::IconData {
                     rgba: pixels.to_vec(),
                     width: 64,
@@ -443,7 +443,7 @@ impl Desktop {
         }
 
         let palette = wiz_ui::palette(root.ctx());
-        Header::new(PRODUCT).show_inside(root, |bar| {
+        Header::new(PRODUCT).window().show_inside(root, |bar| {
             bar.leading(|ui| {
                 ui.add_enabled_ui(self.worker.is_none(), |ui| {
                     for view in [View::Command, View::Compare, View::Io] {
