@@ -30,7 +30,7 @@ pub fn run() -> eframe::Result<()> {
                 })
                 .with_app_id("com.batchrouter.BenchWiz")
                 .with_inner_size([1130.0, 780.0])
-                .with_min_inner_size([570.0, 460.0]),
+                .with_min_inner_size([590.0, 460.0]),
             ..Default::default()
         },
         Box::new(|creation| {
@@ -446,12 +446,12 @@ impl Desktop {
         Header::new(PRODUCT).window().show_inside(root, |bar| {
             bar.leading(|ui| {
                 ui.add_enabled_ui(self.worker.is_none(), |ui| {
+                    // Only icons where the names would reach the buttons on the right.
+                    let names = ui.available_width() >= 370.0;
                     for view in [View::Command, View::Compare, View::Io] {
                         let (label, icon) = view.tab();
-                        if ui
-                            .add(Button::tab(self.view == view, icon, label))
-                            .clicked()
-                        {
+                        let tab = Button::tab(self.view == view, icon, label);
+                        if ui.add(if names { tab } else { tab.icon_only() }).clicked() {
                             self.view = view;
                         }
                     }
@@ -708,6 +708,45 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// The header's buttons stay apart at every width.
+    #[test]
+    fn header_buttons_stay_apart() {
+        let ctx = egui::Context::default();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
+        let mut desktop = Desktop::new();
+        for width in (590..=1300).step_by(5) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width as f32, 540.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| desktop.draw(ui));
+            let buttons: Vec<egui::Rect> = ctx.viewport(|viewport| {
+                let layers = viewport.prev_pass.widgets.layers();
+                layers
+                    .flat_map(|(_, widgets)| widgets)
+                    .filter(|widget| {
+                        widget.sense.senses_click()
+                            && !widget.sense.senses_drag()
+                            // The edges that resize the window are lower than any button.
+                            && widget.rect.height() > 20.0
+                            && widget.rect.bottom() < wiz_ui::header::HEIGHT
+                    })
+                    .map(|widget| widget.rect)
+                    .collect()
+            });
+            assert!(buttons.len() >= 7, "{width}: {buttons:?}");
+            for (index, a) in buttons.iter().enumerate() {
+                for b in &buttons[index + 1..] {
+                    let apart = !a.expand(0.9).intersects(b.expand(0.9));
+                    assert!(apart, "{width}: {a:?} and {b:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn run_controls_fit_compact_and_wide_windows() {
