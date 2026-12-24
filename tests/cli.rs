@@ -230,6 +230,47 @@ fn executable_text_without_a_shebang_is_not_run_through_a_shell() {
     assert!(!marker.exists());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn io_on_a_memory_filesystem_says_it_is_not_a_disk() {
+    let directory = tempfile::tempdir_in("/dev/shm").unwrap();
+    let result = report(run(&[
+        "io",
+        "--directory",
+        directory.path().to_str().unwrap(),
+        "--size-mib",
+        "1",
+        "--warmup",
+        "0",
+        "--repeat",
+        "1",
+        "--json",
+    ]));
+    for bench in result["benchmarks"].as_array().unwrap() {
+        let label = bench["label"].as_str().unwrap();
+        assert!(label.ends_with("(in memory, not a disk)"), "{label}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_program_names_with_a_dot_need_no_exe_extension() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::copy(BENCHWIZ, directory.path().join("tool3.12.exe")).unwrap();
+    let program = directory.path().join("tool3.12");
+    report(run(&[
+        "run",
+        "--warmup",
+        "0",
+        "--repeat",
+        "1",
+        "--json",
+        "--",
+        program.to_str().unwrap(),
+        "--version",
+    ]));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_batch_scripts_are_rejected_without_invoking_cmd() {

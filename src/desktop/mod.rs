@@ -655,15 +655,34 @@ fn save_report(path: &Path, report: &Report) -> AppResult<()> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    let mut target = path.to_owned();
+    let mut parent = parent.to_owned();
+    // Write through a link, so the file it points to gets the report and the link stays.
+    if let Ok(real) = std::fs::canonicalize(path) {
+        parent = real.parent().unwrap_or(Path::new(".")).to_owned();
+        target = real;
+    }
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = tempfile::Builder::new();
+    // A new report gets the usual permissions under the umask, not the private temporary ones.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let mut staged = builder.tempfile_in(parent)?;
     {
         let mut output = BufWriter::new(staged.as_file_mut());
         serde_json::to_writer_pretty(&mut output, report)?;
         writeln!(output)?;
         output.flush()?;
     }
+    #[cfg(unix)]
+    if let Ok(old) = std::fs::metadata(&target) {
+        staged.as_file().set_permissions(old.permissions())?;
+    }
     staged.as_file().sync_all()?;
-    staged.persist(path)?;
+    staged.persist(target)?;
     Ok(())
 }
 
@@ -758,6 +777,85 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_keeps_links_and_permissions() {
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let directory = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode();
+        let report = Report::new(
+            Mode::Run,
+            Desktop::new().sampling,
+            vec![crate::Benchmark::new("sample".into(), vec![1], None)],
+        );
+        let plain = directory.path().join("plain");
+        fs::write(&plain, "").unwrap();
+        let new = directory.path().join("new.json");
+        save_report(&new, &report).unwrap();
+        assert_eq!(mode(&new), mode(&plain));
+
+        let shared = directory.path().join("shared.json");
+        fs::write(&shared, "old").unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o664)).unwrap();
+        let link = directory.path().join("link.json");
+        symlink(&shared, &link).unwrap();
+        save_report(&link, &report).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(mode(&shared) & 0o777, 0o664);
+        assert_ne!(fs::read_to_string(&shared).unwrap(), "old");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cancel_also_ends_the_processes_the_child_started() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("pid");
+        let script = format!(
+            "$p = Start-Process powershell.exe -NoNewWindow -PassThru \
+             -ArgumentList '-NoProfile','-Command','Start-Sleep 30'; \
+             Set-Content -LiteralPath '{}' -Value $p.Id; Start-Sleep 30",
+            file.display()
+        );
+        let command = ["powershell.exe", "-NoProfile", "-Command", &script]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        let progress = Arc::new(Progress::default());
+        let observer = Arc::clone(&progress);
+        let join = std::thread::spawn(move || {
+            let mut sampling = Desktop::new().sampling;
+            sampling.warmup = 0;
+            sampling.repeat = 1;
+            Job::Commands(vec![command])
+                .measure(sampling, &progress)
+                .is_err()
+        });
+        let until = Instant::now() + Duration::from_secs(20);
+        let pid = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.ends_with('\n') {
+                break text.trim().to_owned();
+            }
+            assert!(Instant::now() < until, "the grandchild never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        observer.cancel();
+        assert!(join.join().unwrap());
+        let running = || {
+            let output = std::process::Command::new("tasklist")
+                .args(["/NH", "/FI", &format!("PID eq {pid}")])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).contains(&pid)
+        };
+        while running() {
+            assert!(Instant::now() < until, "the grandchild outlived cancel");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
