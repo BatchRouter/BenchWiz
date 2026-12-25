@@ -76,12 +76,30 @@ mod platform {
     use crate::{AppResult, progress::Progress};
     use std::ffi::OsString;
     use std::os::windows::{
-        io::{AsHandle, AsRawHandle},
+        io::{AsHandle, AsRawHandle, FromRawHandle, OwnedHandle},
         process::CommandExt,
     };
     use std::path::Path;
     use std::process::{self, Stdio};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+    };
     use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, TerminateProcess};
+
+    /// A job holding the child, so that cancel also ends the processes it starts.
+    fn job_for(child: &process::Child) -> Option<OwnedHandle> {
+        // SAFETY: a job without security attributes or a name is allowed.
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            return None;
+        }
+        // SAFETY: the handle is new and nothing else owns it.
+        let job = unsafe { OwnedHandle::from_raw_handle(job) };
+        // SAFETY: both handles are open. This fails for a child that has already ended.
+        let assigned =
+            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) };
+        (assigned != 0).then_some(job)
+    }
 
     pub struct Context {
         desktop: bool,
@@ -99,14 +117,21 @@ mod platform {
         pub fn new(argv: &[OsString]) -> AppResult<Self> {
             // Rust's Windows launcher sends batch files to cmd.exe. Restrict
             // extensions to native programs, including implicit .exe lookup.
+            let mut program = argv[0].clone();
             if let Some(extension) = Path::new(&argv[0]).extension()
                 && !(extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com"))
             {
-                return Err(
-                    "use a Windows executable (.exe or .com), or omit the .exe extension".into(),
-                );
+                if extension.eq_ignore_ascii_case("bat") || extension.eq_ignore_ascii_case("cmd") {
+                    return Err(
+                        "use a Windows executable (.exe or .com), or omit the .exe extension"
+                            .into(),
+                    );
+                }
+                // The dot belongs to the name, as in python3.12. The launcher adds
+                // .exe only to names without one.
+                program.push(".exe");
             }
-            let mut command = process::Command::new(&argv[0]);
+            let mut command = process::Command::new(program);
             command
                 .args(&argv[1..])
                 .stdin(Stdio::null())
@@ -129,7 +154,12 @@ mod platform {
                         return Err(error.into());
                     }
                 };
+                let job = job_for(&child);
                 Some(progress.watch(move || {
+                    if let Some(job) = &job {
+                        // SAFETY: the closure owns the open job handle.
+                        unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+                    }
                     // The duplicate keeps the original process object alive even if it exits.
                     unsafe { TerminateProcess(handle.as_raw_handle(), 1) };
                 }))
