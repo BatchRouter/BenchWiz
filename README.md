@@ -6,7 +6,7 @@
 
 **[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
-Windows x64 · macOS Intel and Apple Silicon · Linux x64.
+Windows, macOS and Linux, on x64 and ARM64.
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick BenchWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
 
@@ -19,10 +19,10 @@ Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz,
 scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/benchwiz.json
 ```
 
-**macOS Intel or Apple Silicon and Linux x64 · Terminal**
+**macOS and Linux · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/BenchWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.2
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/BenchWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.3.0
 ```
 
 <details>
@@ -32,16 +32,27 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/BenchWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.2
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.3.0
 ```
 
 The standalone Windows installer creates the BenchWiz Start menu shortcut and adds the install directory to your user PATH. Open a new terminal, or pass `-NoPath` when you want to manage PATH yourself. Add `${XDG_BIN_HOME:-$HOME/.local/bin}` to `PATH` on macOS and Linux to run `bwiz` by name. With Rust installed, run `cargo install --locked --path .` from a checkout to install into Cargo's binary directory.
 
-**Portable downloads**
-
-[Windows x64 ZIP](https://github.com/BatchRouter/BenchWiz/releases/download/v0.2.2/benchwiz-0.2.2-x86_64-pc-windows-msvc.zip) · [macOS Intel tar.gz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.2.2/benchwiz-0.2.2-x86_64-apple-darwin.tar.gz) · [macOS Apple Silicon tar.gz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.2.2/benchwiz-0.2.2-aarch64-apple-darwin.tar.gz) · [Linux x64 tar.gz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.2.2/benchwiz-0.2.2-x86_64-unknown-linux-gnu.tar.gz) · [SHA256SUMS](https://github.com/BatchRouter/BenchWiz/releases/download/v0.2.2/SHA256SUMS)
+The scripts are also in each release: [install.sh](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/install.sh) and [install.ps1](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/install.ps1).
 
 </details>
+
+### Downloads
+
+| System | Installer | Without installing |
+| --- | --- | --- |
+| Windows x64 | [Setup](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-pc-windows-msvc.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-pc-windows-msvc.zip) |
+| macOS 11 or later | [Disk image](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-macos-universal.dmg) | [Apple Silicon](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-apple-darwin.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux ARM64 | [DEB](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-unknown-linux-gnu.tar.gz) |
+| Any of these with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [BenchWiz-Setup.ewz](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/BenchWiz-Setup.ewz) | |
+
+The Windows setup, DEB and RPM put BenchWiz in the app menu and `bwiz` on your `PATH`. On macOS the disk image has the app, and the archives have the commands. [SHA256SUMS](https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
 
 [Website](https://batchrouter.github.io/BenchWiz/) · [Downloads](https://github.com/BatchRouter/BenchWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/benchwiz/) · [Contribute](CONTRIBUTING.md)
 

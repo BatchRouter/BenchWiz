@@ -304,6 +304,17 @@ fn canonical_command_keeps_legacy_report_schema_and_both_cli_names() {
     assert!(help_text.contains("bwiz compare"));
     let legacy_help = run(&["--help"]);
     assert!(String::from_utf8_lossy(&legacy_help.stdout).contains("Usage: benchwiz "));
+    #[cfg(feature = "desktop")]
+    {
+        let desktop = Command::new(env!("CARGO_BIN_EXE_benchwiz-desktop"))
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&desktop.stdout).trim(),
+            concat!("benchwiz-desktop ", env!("CARGO_PKG_VERSION"))
+        );
+    }
     let noninteractive = Command::new(bwiz).output().unwrap();
     assert_eq!(noninteractive.status.code(), Some(2));
 

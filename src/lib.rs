@@ -161,13 +161,12 @@ fn open_desktop() -> AppResult<()> {
 }
 
 #[doc(hidden)]
-pub fn run_cli(legacy: bool) -> ExitCode {
-    let name = if legacy { "benchwiz" } else { "bwiz" };
+pub fn run_cli(name: &'static str) -> ExitCode {
     let args: Vec<_> = std::env::args_os().collect();
     #[cfg(feature = "desktop")]
     let args = if desktop_on_empty(
         &args,
-        !legacy && io::stdin().is_terminal() && io::stdout().is_terminal(),
+        name == "bwiz" && io::stdin().is_terminal() && io::stdout().is_terminal(),
     ) {
         vec![args[0].clone(), "desktop".into()]
     } else {

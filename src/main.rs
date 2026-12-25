@@ -1,3 +1,3 @@
 fn main() -> std::process::ExitCode {
-    benchwiz::run_cli(true)
+    benchwiz::run_cli("benchwiz")
 }
