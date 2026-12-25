@@ -24,4 +24,5 @@ section = "devel"
 id = "3F6BC70D-ADE4-4113-9524-794AED6F89C5"
 
 [test]
-install = ["python3 packaging/check_package.py --target {target} {archive}"]
+desktop-command = "bwiz desktop"
+install = ["cargo test --locked --release --target {target}"]

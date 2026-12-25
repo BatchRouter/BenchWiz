@@ -14,10 +14,12 @@ permissions:
 
 jobs:
   app:
-    uses: BatchRouter/BuildWiz/.github/workflows/app.yml@e0a144975bb09884ad488d8ed8f40d659950db88 # v1.1.0
+    uses: BatchRouter/BuildWiz/.github/workflows/app.yml@416304533fbd75785f85cd5b0fb8bec20c184f10 # v1.1.0
     permissions:
       actions: read
       contents: write # Only the job that publishes a tag uses it.
+    with:
+      mac-files: ${{ vars.MAC_FILES }} # Our own Mac leaves its files there. Without the variable, GitHub's Macs build them.
 
   # The name the branch rules of this repository ask for.
   checks:

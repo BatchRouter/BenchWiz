@@ -873,7 +873,8 @@ mod tests {
                 .measure(sampling, &progress)
                 .is_err()
         });
-        let until = Instant::now() + Duration::from_secs(20);
+        // PowerShell starts twice, which takes a while on a new Windows machine.
+        let until = Instant::now() + Duration::from_secs(90);
         let pid = loop {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
             if text.ends_with('\n') {
@@ -891,6 +892,8 @@ mod tests {
                 .unwrap();
             String::from_utf8_lossy(&output.stdout).contains(&pid)
         };
+        // Less than the 30 seconds after which it ends by itself.
+        let until = Instant::now() + Duration::from_secs(20);
         while running() {
             assert!(Instant::now() < until, "the grandchild outlived cancel");
             std::thread::sleep(Duration::from_millis(20));
