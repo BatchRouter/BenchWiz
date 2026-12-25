@@ -24,6 +24,12 @@ pub fn measure(
     // delete-on-close according to the host OS.
     let mut file = tempfile::tempfile_in(directory)
         .map_err(|error| format!("cannot create a temporary file in {directory:?}: {error}"))?;
+    // A memory filesystem syncs to RAM, so its rates say nothing about a disk.
+    let place = if in_memory(directory) {
+        " (in memory, not a disk)"
+    } else {
+        ""
+    };
     let data = fixture(bytes, progress)?;
     let mut read_buffer = vec![0; MIB];
     let mut writes = Vec::with_capacity(sampling.repeat as usize);
@@ -46,9 +52,30 @@ pub fn measure(
     })?;
 
     Ok(vec![
-        Benchmark::new("Sequential write + sync".into(), writes, Some(bytes)),
-        Benchmark::new("Sequential read (after write)".into(), reads, Some(bytes)),
+        Benchmark::new(
+            format!("Sequential write + sync{place}"),
+            writes,
+            Some(bytes),
+        ),
+        Benchmark::new(
+            format!("Sequential read (after write){place}"),
+            reads,
+            Some(bytes),
+        ),
     ])
+}
+
+#[cfg(target_os = "linux")]
+fn in_memory(directory: &Path) -> bool {
+    use nix::sys::statfs::{FsType, TMPFS_MAGIC, statfs};
+    // The kernel's magic number for ramfs.
+    const RAMFS_MAGIC: FsType = FsType(0x8584_58f6_u32 as _);
+    statfs(directory).is_ok_and(|stat| [TMPFS_MAGIC, RAMFS_MAGIC].contains(&stat.filesystem_type()))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn in_memory(_directory: &Path) -> bool {
+    false
 }
 
 fn measure_pair(

@@ -22,7 +22,7 @@ pub fn run() -> eframe::Result<()> {
     eframe::run_native(
         "BenchWiz",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
+            viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
                 .with_icon(egui::IconData {
                     rgba: pixels.to_vec(),
                     width: 64,
@@ -30,7 +30,7 @@ pub fn run() -> eframe::Result<()> {
                 })
                 .with_app_id("com.batchrouter.BenchWiz")
                 .with_inner_size([1130.0, 780.0])
-                .with_min_inner_size([570.0, 460.0]),
+                .with_min_inner_size([590.0, 460.0]),
             ..Default::default()
         },
         Box::new(|creation| {
@@ -443,15 +443,15 @@ impl Desktop {
         }
 
         let palette = wiz_ui::palette(root.ctx());
-        Header::new(PRODUCT).show_inside(root, |bar| {
+        Header::new(PRODUCT).window().show_inside(root, |bar| {
             bar.leading(|ui| {
                 ui.add_enabled_ui(self.worker.is_none(), |ui| {
+                    // Only icons where the names would reach the buttons on the right.
+                    let names = ui.available_width() >= 370.0;
                     for view in [View::Command, View::Compare, View::Io] {
                         let (label, icon) = view.tab();
-                        if ui
-                            .add(Button::tab(self.view == view, icon, label))
-                            .clicked()
-                        {
+                        let tab = Button::tab(self.view == view, icon, label);
+                        if ui.add(if names { tab } else { tab.icon_only() }).clicked() {
                             self.view = view;
                         }
                     }
@@ -655,15 +655,34 @@ fn save_report(path: &Path, report: &Report) -> AppResult<()> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
-    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    let mut target = path.to_owned();
+    let mut parent = parent.to_owned();
+    // Write through a link, so the file it points to gets the report and the link stays.
+    if let Ok(real) = std::fs::canonicalize(path) {
+        parent = real.parent().unwrap_or(Path::new(".")).to_owned();
+        target = real;
+    }
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = tempfile::Builder::new();
+    // A new report gets the usual permissions under the umask, not the private temporary ones.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o666));
+    }
+    let mut staged = builder.tempfile_in(parent)?;
     {
         let mut output = BufWriter::new(staged.as_file_mut());
         serde_json::to_writer_pretty(&mut output, report)?;
         writeln!(output)?;
         output.flush()?;
     }
+    #[cfg(unix)]
+    if let Ok(old) = std::fs::metadata(&target) {
+        staged.as_file().set_permissions(old.permissions())?;
+    }
     staged.as_file().sync_all()?;
-    staged.persist(path)?;
+    staged.persist(target)?;
     Ok(())
 }
 
@@ -689,6 +708,45 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    /// The header's buttons stay apart at every width.
+    #[test]
+    fn header_buttons_stay_apart() {
+        let ctx = egui::Context::default();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
+        let mut desktop = Desktop::new();
+        for width in (590..=1300).step_by(5) {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width as f32, 540.0),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| desktop.draw(ui));
+            let buttons: Vec<egui::Rect> = ctx.viewport(|viewport| {
+                let layers = viewport.prev_pass.widgets.layers();
+                layers
+                    .flat_map(|(_, widgets)| widgets)
+                    .filter(|widget| {
+                        widget.sense.senses_click()
+                            && !widget.sense.senses_drag()
+                            // The edges that resize the window are lower than any button.
+                            && widget.rect.height() > 20.0
+                            && widget.rect.bottom() < wiz_ui::header::HEIGHT
+                    })
+                    .map(|widget| widget.rect)
+                    .collect()
+            });
+            assert!(buttons.len() >= 7, "{width}: {buttons:?}");
+            for (index, a) in buttons.iter().enumerate() {
+                for b in &buttons[index + 1..] {
+                    let apart = !a.expand(0.9).intersects(b.expand(0.9));
+                    assert!(apart, "{width}: {a:?} and {b:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn run_controls_fit_compact_and_wide_windows() {
@@ -758,6 +816,85 @@ mod tests {
                 .len(),
             2
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn export_keeps_links_and_permissions() {
+        use std::fs;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let directory = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode();
+        let report = Report::new(
+            Mode::Run,
+            Desktop::new().sampling,
+            vec![crate::Benchmark::new("sample".into(), vec![1], None)],
+        );
+        let plain = directory.path().join("plain");
+        fs::write(&plain, "").unwrap();
+        let new = directory.path().join("new.json");
+        save_report(&new, &report).unwrap();
+        assert_eq!(mode(&new), mode(&plain));
+
+        let shared = directory.path().join("shared.json");
+        fs::write(&shared, "old").unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o664)).unwrap();
+        let link = directory.path().join("link.json");
+        symlink(&shared, &link).unwrap();
+        save_report(&link, &report).unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(mode(&shared) & 0o777, 0o664);
+        assert_ne!(fs::read_to_string(&shared).unwrap(), "old");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cancel_also_ends_the_processes_the_child_started() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("pid");
+        let script = format!(
+            "$p = Start-Process powershell.exe -NoNewWindow -PassThru \
+             -ArgumentList '-NoProfile','-Command','Start-Sleep 30'; \
+             Set-Content -LiteralPath '{}' -Value $p.Id; Start-Sleep 30",
+            file.display()
+        );
+        let command = ["powershell.exe", "-NoProfile", "-Command", &script]
+            .into_iter()
+            .map(OsString::from)
+            .collect();
+        let progress = Arc::new(Progress::default());
+        let observer = Arc::clone(&progress);
+        let join = std::thread::spawn(move || {
+            let mut sampling = Desktop::new().sampling;
+            sampling.warmup = 0;
+            sampling.repeat = 1;
+            Job::Commands(vec![command])
+                .measure(sampling, &progress)
+                .is_err()
+        });
+        let until = Instant::now() + Duration::from_secs(20);
+        let pid = loop {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            if text.ends_with('\n') {
+                break text.trim().to_owned();
+            }
+            assert!(Instant::now() < until, "the grandchild never started");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        observer.cancel();
+        assert!(join.join().unwrap());
+        let running = || {
+            let output = std::process::Command::new("tasklist")
+                .args(["/NH", "/FI", &format!("PID eq {pid}")])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&output.stdout).contains(&pid)
+        };
+        while running() {
+            assert!(Instant::now() < until, "the grandchild outlived cancel");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
