@@ -1,0 +1,28 @@
+# What BuildWiz needs to know about BenchWiz. All settings:
+# https://github.com/BatchRouter/BuildWiz#settings
+name = "BenchWiz"
+id = "com.batchrouter.BenchWiz"
+publisher = "BatchRouter <hello@batchrouter.com>"
+publisher-url = "https://batchrouter.com"
+git-libraries = ["BatchRouter/CoreWiz"]
+commands = ["bwiz"]
+window = "benchwiz-desktop"
+# StartWiz, Scoop and the install scripts know the archives by these names.
+archives = "benchwiz-{version}-{target}"
+summary = "Time commands and measure file I/O"
+description = """
+BenchWiz times commands, compares them in rotating order and measures
+writes and reads of a temporary file, in a window or a terminal."""
+
+[linux]
+comment = "Time commands and measure file I/O"
+categories = "Development;Profiling;"
+section = "devel"
+
+[windows]
+# Never change it: an update finds the installed copy by this id.
+id = "3F6BC70D-ADE4-4113-9524-794AED6F89C5"
+
+[test]
+desktop-command = "bwiz desktop"
+install = ["cargo test --locked --release --target {target}"]
