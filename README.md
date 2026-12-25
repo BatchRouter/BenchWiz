@@ -97,6 +97,8 @@ cargo test --locked
 
 Build a terminal-only binary pair with `cargo build --release --locked --no-default-features`.
 
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
+
 ## The Wiz family
 
 BenchWiz measures repeated command runs and file I/O. Find the other tools in [StartWiz](https://batchrouter.github.io/StartWiz/), the shared development workspace in [CoreWiz](https://github.com/BatchRouter/CoreWiz), and manuals in [DocWiz](https://batchrouter.github.io/DocWiz/).
