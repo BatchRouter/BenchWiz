@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#13171f">
+  <meta name="color-scheme" content="dark">
   <link rel="icon" href="assets/benchwiz.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/product.css">
   <!-- wiz:assets -->
@@ -36,6 +38,7 @@
     "@type": "SoftwareApplication",
     "url": "https://batchrouter.github.io/BenchWiz/",
     "description": "Time commands and file I/O in the desktop app or with bwiz. Compare repeated trials and export BenchWiz results as JSON.",
+    "softwareVersion": "0.3.0",
     "publisher": {
       "@type": "Organization",
       "name": "BatchRouter",
@@ -79,17 +82,18 @@
   <section class="hero" aria-labelledby="page-title">
     <div class="frame hero-grid">
       <div class="hero-copy">
-        <h1 id="page-title">Time commands and file I/O.</h1>
+        <h1 id="page-title">Time commands and file I/O</h1>
         <p>Time repeated commands, compare alternatives, and measure temporary-file I/O from the desktop or with the bwiz command. Export every sample for your own analysis.</p>
         <div class="ewz-panel">
-          <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
+          <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/BenchWiz/releases/latest/download/BenchWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
           <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick BenchWiz and choose Install. You can also use a native download below.</p>
-          <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
+          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>.</p>
+          <p><a href="https://github.com/BatchRouter/BenchWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
+          <p>Version 0.3.0</p>
         </div>
         <div class="actions">
           <a class="ewz-alternative" href="#install">Native installers</a>
-          <a class="button" href="#usage">See how to run it</a>
+          <a class="button" href="#usage">See commands</a>
         </div>
       </div>
       <figure class="terminal" aria-label="Excerpt of a real BenchWiz write and read timing report">
@@ -144,29 +148,25 @@ Sequential read (after write)
     <section class="section" id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install BenchWiz</h2>
       <p>BenchWiz v0.3.0 has installers and portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
-      <div class="ewz-panel">
-        <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-        <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-        <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick BenchWiz and choose Install. You can also use a native download below.</p>
-        <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
-      </div>
       <div class="install-grid">
         <article class="install-card">
           <h3>Windows</h3>
           <p>Run in 64-bit PowerShell.</p>
-          <pre tabindex="0"><code>Invoke-WebRequest https://batchrouter.github.io/BenchWiz/install.ps1 -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.3.0
-&amp; &quot;$env:LOCALAPPDATA\BenchWiz\bwiz.exe&quot; --version</code></pre>
+          <pre data-wiz-copy tabindex="0"><code>&amp; ([scriptblock]::Create((irm https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/install.ps1))) v0.3.0</code></pre>
         </article>
         <article class="install-card">
           <h3>macOS and Linux</h3>
-          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple Silicon. Linux packages target x64 and ARM64 with glibc. The desktop needs X11 or Wayland with OpenGL and a file chooser portal.</p>
-          <pre tabindex="0"><code>curl -fsSLo install.sh https://batchrouter.github.io/BenchWiz/install.sh
-sh ./install.sh v0.3.0
-&quot;${XDG_BIN_HOME:-$HOME/.local/bin}/bwiz&quot; --version</code></pre>
+          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple silicon. Linux packages target x64 and ARM64 with glibc. The desktop needs X11 or Wayland with OpenGL and a file chooser portal.</p>
+          <pre data-wiz-copy tabindex="0"><code>curl -fsSL https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/install.sh | sh -s -- v0.3.0</code></pre>
         </article>
       </div>
       <p>On Windows, the installer adds both command names to your user PATH and creates a BenchWiz Start menu shortcut. On macOS and Linux, add <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> to your <code>PATH</code>.</p>
+      <p>Check it with <code>bwiz --version</code>.</p>
+      <p>The files are not signed by Microsoft or Apple, so Windows and macOS may warn when you open them.</p>
+      <div class="install-card">
+        <p>With <a href="https://scoop.sh/">Scoop</a> on Windows:</p>
+        <pre data-wiz-copy tabindex="0"><code>scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/benchwiz.json</code></pre>
+      </div>
       <h3 class="notes">Installers</h3>
       <ul class="downloads" role="list">
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/BenchWiz-Setup.ewz">BenchWiz-Setup.ewz for every system, with ExeWiz</a></li>
@@ -184,7 +184,7 @@ sh ./install.sh v0.3.0
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-pc-windows-msvc.zip">Windows ARM64 ZIP</a></li>
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-apple-darwin.tar.gz">macOS Apple silicon tar.gz</a></li>
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-unknown-linux-gnu.tar.gz">Linux ARM64 tar.gz</a></li>
         <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.AppImage">Linux x64 AppImage</a></li>
@@ -216,6 +216,11 @@ sh ./install.sh v0.3.0
       </div>
       <p>BenchWiz 0.1.0 collected 50 startup samples per command and 20 I/O samples per operation on a Windows 11 desktop. The 9.15 ms startup median difference was smaller than either median absolute deviation.</p>
       <p class="notes"><a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/README.md">Method and reproduction</a> <a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/commands.json">Startup samples</a> <a href="https://github.com/BatchRouter/BenchWiz/blob/main/research/startup-and-io/io.json">I/O samples</a></p>
+    </section>
+    <section class="section" aria-labelledby="related-title">
+      <h2 id="related-title">Goes well with</h2>
+      <p><a href="https://batchrouter.github.io/TaskWiz/">TaskWiz</a>: See which programs use your processor, memory and disk.</p>
+      <p><a href="https://batchrouter.github.io/HashWiz/">HashWiz</a>: Check that files are complete and find files with the same content.</p>
     </section>
   </div>
 </main>
