@@ -1,12 +1,19 @@
+mod board;
+mod engine;
+mod gpu;
+mod lab;
 mod results;
+mod session;
 
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use eframe::egui::{self, Frame, Id, Key, Margin, Modifiers, Ui};
+use wiz_base::save;
 use wiz_ui::{Button, Header, Icon, Product, fonts};
 
 use crate::progress::Progress;
@@ -17,9 +24,9 @@ const STACKED_WIDTH: f32 = 880.0;
 const START: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 const EXPORT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 
-pub fn run() -> eframe::Result<()> {
+pub fn run() -> Result<(), String> {
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../../assets/benchwiz.rgba");
-    eframe::run_native(
+    wiz_ui::start::run(
         "BenchWiz",
         eframe::NativeOptions {
             viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
@@ -35,7 +42,9 @@ pub fn run() -> eframe::Result<()> {
         },
         Box::new(|creation| {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
-            Ok(Box::new(Desktop::new()))
+            let mut desktop = Desktop::new();
+            desktop.lab = lab::Lab::open(creation.gl.as_deref());
+            Ok(Box::new(desktop))
         }),
     )
 }
@@ -66,6 +75,7 @@ impl View {
 }
 
 struct Desktop {
+    lab: lab::Lab,
     view: View,
     command: Draft,
     comparison: Vec<Draft>,
@@ -103,6 +113,7 @@ enum Outcome {
 impl Desktop {
     fn new() -> Self {
         Self {
+            lab: lab::Lab::default(),
             view: View::Command,
             command: Draft::example(0, "--version"),
             comparison: vec![Draft::example(1, "--version"), Draft::example(2, "--help")],
@@ -414,6 +425,12 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let Some(gl) = gl {
+            self.lab.gpu.destroy(gl);
+        }
+    }
+
     fn ui(&mut self, root: &mut Ui, _frame: &mut eframe::Frame) {
         self.draw(root);
     }
@@ -421,6 +438,10 @@ impl eframe::App for Desktop {
 
 impl Desktop {
     fn draw(&mut self, root: &mut Ui) {
+        if !self.lab.tools {
+            self.lab.draw(root);
+            return;
+        }
         self.update_job(root.ctx());
         if let Some(worker) = &self.worker {
             if root.ctx().input(|input| input.viewport().close_requested()) {
@@ -447,7 +468,13 @@ impl Desktop {
             bar.leading(|ui| {
                 ui.add_enabled_ui(self.worker.is_none(), |ui| {
                     // Only icons where the names would reach the buttons on the right.
-                    let names = ui.available_width() >= 370.0;
+                    let names = ui.available_width() >= 470.0;
+                    if ui
+                        .add(Button::icon(Icon::Back, "Back to hardware benchmarks"))
+                        .clicked()
+                    {
+                        self.lab.tools = false;
+                    }
                     for view in [View::Command, View::Compare, View::Io] {
                         let (label, icon) = view.tab();
                         let tab = Button::tab(self.view == view, icon, label);
@@ -651,38 +678,21 @@ impl Job {
 }
 
 fn save_report(path: &Path, report: &Report) -> AppResult<()> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut target = path.to_owned();
-    let mut parent = parent.to_owned();
     // Write through a link, so the file it points to gets the report and the link stays.
-    if let Ok(real) = std::fs::canonicalize(path) {
-        parent = real.parent().unwrap_or(Path::new(".")).to_owned();
-        target = real;
-    }
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = tempfile::Builder::new();
-    // A new report gets the usual permissions under the umask, not the private temporary ones.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o666));
-    }
-    let mut staged = builder.tempfile_in(parent)?;
-    {
-        let mut output = BufWriter::new(staged.as_file_mut());
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let write = |file: &mut File| {
+        let mut output = BufWriter::new(file);
         serde_json::to_writer_pretty(&mut output, report)?;
         writeln!(output)?;
-        output.flush()?;
+        output.flush()
+    };
+    // `create_with` gives a new report the usual permissions, and `replace_with`
+    // keeps those of the report it writes over.
+    if target.symlink_metadata().is_ok() {
+        save::replace_with(&target, write)?;
+    } else {
+        save::create_with(&target, write)?;
     }
-    #[cfg(unix)]
-    if let Ok(old) = std::fs::metadata(&target) {
-        staged.as_file().set_permissions(old.permissions())?;
-    }
-    staged.as_file().sync_all()?;
-    staged.persist(target)?;
     Ok(())
 }
 
@@ -715,6 +725,7 @@ mod tests {
         let ctx = egui::Context::default();
         wiz_ui::configure_product_local(&ctx, PRODUCT);
         let mut desktop = Desktop::new();
+        desktop.lab.tools = true;
         for width in (590..=1300).step_by(5) {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -754,6 +765,7 @@ mod tests {
         ctx.enable_accesskit();
         wiz_ui::configure_product_local(&ctx, PRODUCT);
         let mut desktop = Desktop::new();
+        desktop.lab.tools = true;
         for width in [570.0, 620.0, 879.0, 880.0, 1130.0] {
             let frame = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
