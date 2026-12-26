@@ -1,4 +1,9 @@
+mod board;
+mod engine;
+mod gpu;
+mod lab;
 mod results;
+mod session;
 
 use std::ffi::OsString;
 use std::io::{BufWriter, Write};
@@ -35,7 +40,9 @@ pub fn run() -> Result<(), String> {
         },
         Box::new(|creation| {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
-            Ok(Box::new(Desktop::new()))
+            let mut desktop = Desktop::new();
+            desktop.lab = lab::Lab::open(creation.gl.as_deref());
+            Ok(Box::new(desktop))
         }),
     )
 }
@@ -66,6 +73,7 @@ impl View {
 }
 
 struct Desktop {
+    lab: lab::Lab,
     view: View,
     command: Draft,
     comparison: Vec<Draft>,
@@ -103,6 +111,7 @@ enum Outcome {
 impl Desktop {
     fn new() -> Self {
         Self {
+            lab: lab::Lab::default(),
             view: View::Command,
             command: Draft::example(0, "--version"),
             comparison: vec![Draft::example(1, "--version"), Draft::example(2, "--help")],
@@ -414,6 +423,12 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        if let Some(gl) = gl {
+            self.lab.gpu.destroy(gl);
+        }
+    }
+
     fn ui(&mut self, root: &mut Ui, _frame: &mut eframe::Frame) {
         self.draw(root);
     }
@@ -421,6 +436,10 @@ impl eframe::App for Desktop {
 
 impl Desktop {
     fn draw(&mut self, root: &mut Ui) {
+        if !self.lab.tools {
+            self.lab.draw(root);
+            return;
+        }
         self.update_job(root.ctx());
         if let Some(worker) = &self.worker {
             if root.ctx().input(|input| input.viewport().close_requested()) {
@@ -447,7 +466,13 @@ impl Desktop {
             bar.leading(|ui| {
                 ui.add_enabled_ui(self.worker.is_none(), |ui| {
                     // Only icons where the names would reach the buttons on the right.
-                    let names = ui.available_width() >= 370.0;
+                    let names = ui.available_width() >= 470.0;
+                    if ui
+                        .add(Button::icon(Icon::Back, "Back to hardware benchmarks"))
+                        .clicked()
+                    {
+                        self.lab.tools = false;
+                    }
                     for view in [View::Command, View::Compare, View::Io] {
                         let (label, icon) = view.tab();
                         let tab = Button::tab(self.view == view, icon, label);
@@ -715,6 +740,7 @@ mod tests {
         let ctx = egui::Context::default();
         wiz_ui::configure_product_local(&ctx, PRODUCT);
         let mut desktop = Desktop::new();
+        desktop.lab.tools = true;
         for width in (590..=1300).step_by(5) {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -754,6 +780,7 @@ mod tests {
         ctx.enable_accesskit();
         wiz_ui::configure_product_local(&ctx, PRODUCT);
         let mut desktop = Desktop::new();
+        desktop.lab.tools = true;
         for width in [570.0, 620.0, 879.0, 880.0, 1130.0] {
             let frame = || egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(

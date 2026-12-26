@@ -1,0 +1,168 @@
+//! The paint callback owns every GL call. Its short, synchronized offscreen
+//! batches exclude egui drawing, presentation, swap waits and shader compilation.
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use eframe::{
+    egui, egui_glow,
+    glow::{self, HasContext},
+};
+
+mod renderer;
+use renderer::Renderer;
+
+pub const NAMES: [&str; 3] = ["Ember Strait", "Ion Orrery", "Verdant Array"];
+pub const DESCRIPTIONS: [&str; 3] = [
+    "Fly between volcanic cliffs over rippling water at sunset.",
+    "Trace polished orbital rings, glowing moons and their reflections.",
+    "Light 76,800 moving hexagonal pillars with a depth buffer.",
+];
+
+#[derive(Default)]
+pub struct Gpu {
+    state: Arc<Mutex<State>>,
+}
+
+#[derive(Default)]
+struct State {
+    renderer: Option<Renderer>,
+    sample: Option<Sample>,
+    error: Option<String>,
+    generation: u64,
+}
+
+struct Sample {
+    scene: usize,
+    duration: f64,
+    elapsed: f64,
+    frames: u64,
+    warmup: f64,
+    batch: u32,
+    frame_interval: f64,
+}
+
+impl Sample {
+    fn fps(&self) -> f64 {
+        if self.elapsed == 0.0 {
+            0.0
+        } else {
+            self.frames as f64 / self.elapsed
+        }
+    }
+
+    fn render(&mut self, gl: &glow::Context, renderer: &Renderer) {
+        // Drain queued window work before starting the timer. Bound each new
+        // batch by the previous throughput so slow adapters start at one draw.
+        unsafe { gl.finish() };
+        let animation_time = self.warmup.min(0.35) + self.elapsed;
+        let start = Instant::now();
+        for i in 0..self.batch {
+            let frame_time = animation_time + f64::from(i) * self.frame_interval;
+            renderer.draw(gl, self.scene, frame_time as f32);
+        }
+        unsafe { gl.finish() };
+        let elapsed = start.elapsed().as_secs_f64().max(1.0e-9);
+        self.frame_interval = elapsed / f64::from(self.batch);
+        if self.warmup < 0.35 {
+            self.warmup += elapsed;
+        } else {
+            self.elapsed += elapsed;
+            self.frames += u64::from(self.batch);
+        }
+        self.batch = (0.010 / self.frame_interval).round().clamp(1.0, 64.0) as u32;
+    }
+}
+
+impl Gpu {
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        scene: usize,
+        seconds: f32,
+    ) -> Result<Option<f64>, String> {
+        if scene >= NAMES.len() || !seconds.is_finite() || seconds <= 0.0 {
+            return Err("Invalid GPU scene or duration.".into());
+        }
+        let mut state = self.state.lock().unwrap();
+        if let Some(error) = &state.error {
+            return Err(error.clone());
+        }
+        let sample = state.sample.get_or_insert_with(|| Sample {
+            scene,
+            duration: f64::from(seconds),
+            elapsed: 0.0,
+            frames: 0,
+            warmup: 0.0,
+            batch: 1,
+            frame_interval: 0.0,
+        });
+        if sample.elapsed >= sample.duration {
+            return Ok(Some(sample.fps()));
+        }
+        let generation = state.generation;
+        drop(state);
+
+        // A scrolled-away preview still needs a nonempty paint callback.
+        // Skip the blit in that case, keeping the measurement identical.
+        let visible = ui.is_rect_visible(rect) && rect.is_positive();
+        let callback_rect = if visible {
+            rect
+        } else {
+            ui.ctx().content_rect()
+        };
+        let shared = Arc::clone(&self.state);
+        let callback = egui_glow::CallbackFn::new(move |_, painter| {
+            let mut state = shared.lock().unwrap();
+            if state.generation != generation || state.error.is_some() {
+                return;
+            }
+            let State {
+                renderer,
+                sample,
+                error,
+                ..
+            } = &mut *state;
+            if let Some(sample) = sample
+                && let Err(reason) = renderer::paint(painter.gl(), renderer, sample, visible)
+            {
+                *error = Some(reason);
+            }
+        });
+        let painter = if visible {
+            ui.painter().clone()
+        } else {
+            ui.ctx().layer_painter(ui.layer_id())
+        };
+        painter.add(egui::PaintCallback {
+            rect: callback_rect,
+            callback: Arc::new(callback),
+        });
+        ui.ctx().request_repaint();
+        Ok(None)
+    }
+
+    pub fn stats(&self) -> (f32, f64) {
+        let state = self.state.lock().unwrap();
+        state.sample.as_ref().map_or((0.0, 0.0), |sample| {
+            (
+                (sample.elapsed / sample.duration).min(1.0) as f32,
+                sample.fps(),
+            )
+        })
+    }
+
+    pub fn reset(&mut self) {
+        let mut state = self.state.lock().unwrap();
+        state.generation = state.generation.wrapping_add(1);
+        state.sample = None;
+        state.error = None;
+    }
+
+    pub fn destroy(&mut self, gl: &glow::Context) {
+        self.reset();
+        if let Some(renderer) = self.state.lock().unwrap().renderer.take() {
+            renderer.destroy(gl);
+        }
+    }
+}

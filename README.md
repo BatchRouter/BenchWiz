@@ -1,6 +1,8 @@
 <p align="center"><img src=".github/wiz-mark.svg" width="96" height="96" alt=""></p>
 <h1 align="center">BenchWiz</h1>
-<p align="center">Measure command runtimes and file I/O in a desktop workspace or from your terminal.</p>
+<p align="center">Benchmark CPU, GPU, memory and storage, compare scores, or time commands and file I/O.</p>
+
+**Hardware preview in this branch** · Run `cargo run --locked --release --bin benchwiz-desktop` for the ten-test suite and offline leaderboard. [Hardware guide and scoring](HARDWARE.md). The published downloads below are the earlier release.
 
 ## Install
 
@@ -62,7 +64,8 @@ The Windows setup, DEB and RPM put BenchWiz in the app menu and `bwiz` on your `
 
 Open **BenchWiz** from the Windows Start menu or run `bwiz desktop`. An interactive `bwiz` with no arguments also opens the app.
 
-- **Command** times one executable. **Compare** rotates the order of two or more commands. Enter the executable and each literal argument in its own field.
+- **Benchmarks** runs the full hardware suite, one component or a custom selection. **History** compares individual measurements. **Leaderboard** ranks complete runs and accepts shared JSON results.
+- Open **Tools** for the original benchmarks. **Command** times one executable. **Compare** rotates the order of two or more commands. Enter the executable and each literal argument in its own field.
 - **File I/O** measures a synced write and immediate read in the directory and file size you choose. The OS temporary directory is the default.
 - Set warmups and trials, then run. Compare the sample distributions, median, MAD, p95, range and file throughput. Export JSON to save the complete report with every sample.
 - Press **Ctrl+Enter** to run, **Esc** to cancel, and **Ctrl+E** to export. On macOS, use **Command** for the run and export shortcuts. Cancellation stops the measured command or waits for the current I/O call to return.
