@@ -9,8 +9,14 @@ impl Lab {
         let (rect, _) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
         let texture = self.hero.get_or_insert_with(|| {
             let image = image::load_from_memory(include_bytes!("../../../assets/processor.png"))
-                .expect("embedded benchmark art")
-                .into_rgba8();
+                .expect("embedded benchmark art");
+            let limit = ui.ctx().input(|input| input.max_texture_side) as u32;
+            let image = if image.width().max(image.height()) > limit {
+                image.thumbnail(limit, limit)
+            } else {
+                image
+            }
+            .into_rgba8();
             ui.ctx().load_texture(
                 "processor",
                 egui::ColorImage::from_rgba_unmultiplied(
