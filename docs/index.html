@@ -96,7 +96,20 @@
           <a class="button" href="#usage">See commands</a>
         </div>
       </div>
-      <figure class="terminal" aria-label="Excerpt of a real BenchWiz write and read timing report">
+      <figure class="app-preview">
+        <a href="assets/app-preview.png" aria-label="View the full BenchWiz desktop screenshot">
+          <img src="assets/app-preview.png" width="1130" height="780" alt="BenchWiz showing ten timed runs of a command with their median, spread and range" style="display:block;max-width:100%;height:auto" fetchpriority="high">
+        </a>
+        <figcaption>Ten timed runs of one command. <a href="assets/app-preview.png">View full size</a></figcaption>
+      </figure>
+    </div>
+  </section>
+  <div class="frame">
+    <section class="section" id="usage" aria-labelledby="usage-title">
+      <h2 id="usage-title">Run a benchmark</h2>
+      <p>Run <code>bwiz desktop</code> to open the desktop workspace. Choose Command, Compare or File I/O, set warmups and trials, then start the run. Review the sample chart, median, spread and throughput, or export the raw timings as JSON.</p>
+      <p>Use <code>bwiz --help</code> from your terminal to see all commands. Older scripts can keep using <code>benchwiz</code>.</p>
+      <figure class="terminal" style="margin-top:1.35rem;max-width:48rem" aria-label="Excerpt of a real BenchWiz write and read timing report">
         <figcaption>16 MiB temporary-file I/O · report excerpt</figcaption>
         <pre tabindex="0"><code><span class="prompt">$</span> bwiz io --size-mib 16 --repeat 3
 3 samples per benchmark, 2 warmup rounds
@@ -107,13 +120,6 @@ Sequential write + sync
 Sequential read (after write)
   4099.94 MiB/s at the median</code></pre>
       </figure>
-    </div>
-  </section>
-  <div class="frame">
-    <section class="section" id="usage" aria-labelledby="usage-title">
-      <h2 id="usage-title">Run a benchmark</h2>
-      <p>Run <code>bwiz desktop</code> to open the desktop workspace. Choose Command, Compare or File I/O, set warmups and trials, then start the run. Review the sample chart, median, spread and throughput, or export the raw timings as JSON.</p>
-      <p>Use <code>bwiz --help</code> from your terminal to see all commands. Older scripts can keep using <code>benchwiz</code>.</p>
       <div class="example-grid">
         <article class="example">
           <h3>Time a command</h3>
