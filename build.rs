@@ -6,10 +6,7 @@ fn main() {
                 .set_icon("assets/benchwiz.ico")
                 .set("CompanyName", "BatchRouter")
                 .set("ProductName", "BenchWiz")
-                .set(
-                    "FileDescription",
-                    "Command and temporary-file I/O benchmarking",
-                )
+                .set("FileDescription", "Hardware, command and file benchmarks")
                 .set("OriginalFilename", &format!("{name}.exe"))
                 .compile_for(name)
                 .expect("compile the BenchWiz Windows icon resource");

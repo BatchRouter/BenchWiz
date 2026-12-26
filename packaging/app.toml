@@ -9,13 +9,14 @@ commands = ["bwiz"]
 window = "benchwiz-desktop"
 # StartWiz, Scoop and the install scripts know the archives by these names.
 archives = "benchwiz-{version}-{target}"
-summary = "Time commands and measure file I/O"
+summary = "Benchmark CPU, graphics, memory and storage"
 description = """
-BenchWiz times commands, compares them in rotating order and measures
+BenchWiz runs ten desktop hardware tests with animated 3D graphics,
+repeatable presets and a local leaderboard. It also times commands and measures
 writes and reads of a temporary file, in a window or a terminal."""
 
 [linux]
-comment = "Time commands and measure file I/O"
+comment = "Benchmark CPU, graphics, memory and storage"
 categories = "Development;Profiling;"
 section = "devel"
 
