@@ -1,12 +1,14 @@
 mod results;
 
 use std::ffi::OsString;
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use eframe::egui::{self, Frame, Id, Key, Margin, Modifiers, Ui};
+use wiz_base::save;
 use wiz_ui::{Button, Header, Icon, Product, fonts};
 
 use crate::progress::Progress;
@@ -651,38 +653,21 @@ impl Job {
 }
 
 fn save_report(path: &Path, report: &Report) -> AppResult<()> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let mut target = path.to_owned();
-    let mut parent = parent.to_owned();
     // Write through a link, so the file it points to gets the report and the link stays.
-    if let Ok(real) = std::fs::canonicalize(path) {
-        parent = real.parent().unwrap_or(Path::new(".")).to_owned();
-        target = real;
-    }
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = tempfile::Builder::new();
-    // A new report gets the usual permissions under the umask, not the private temporary ones.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o666));
-    }
-    let mut staged = builder.tempfile_in(parent)?;
-    {
-        let mut output = BufWriter::new(staged.as_file_mut());
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let write = |file: &mut File| {
+        let mut output = BufWriter::new(file);
         serde_json::to_writer_pretty(&mut output, report)?;
         writeln!(output)?;
-        output.flush()?;
+        output.flush()
+    };
+    // `create_with` gives a new report the usual permissions, and `replace_with`
+    // keeps those of the report it writes over.
+    if target.symlink_metadata().is_ok() {
+        save::replace_with(&target, write)?;
+    } else {
+        save::create_with(&target, write)?;
     }
-    #[cfg(unix)]
-    if let Ok(old) = std::fs::metadata(&target) {
-        staged.as_file().set_permissions(old.permissions())?;
-    }
-    staged.as_file().sync_all()?;
-    staged.persist(target)?;
     Ok(())
 }
 
