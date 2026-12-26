@@ -17,9 +17,9 @@ const STACKED_WIDTH: f32 = 880.0;
 const START: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter);
 const EXPORT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 
-pub fn run() -> eframe::Result<()> {
+pub fn run() -> Result<(), String> {
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../../assets/benchwiz.rgba");
-    eframe::run_native(
+    wiz_ui::start::run(
         "BenchWiz",
         eframe::NativeOptions {
             viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
