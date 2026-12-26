@@ -1,5 +1,9 @@
 //! The UI owns the test queue. One worker or one GL scene may be active at a time.
-use super::{board::Run, engine, gpu::Gpu};
+use super::{
+    board::{Preset, Run},
+    engine,
+    gpu::Gpu,
+};
 use eframe::egui;
 use std::sync::{
     Arc,
@@ -106,10 +110,6 @@ impl System {
         }
         self.usage
     }
-
-    pub fn run(&self, name: String, values: [Option<f64>; 10]) -> Run {
-        Run::new(name, self.cpu.clone(), self.gpu.clone(), self.ram, values)
-    }
 }
 
 enum Update {
@@ -119,7 +119,11 @@ enum Update {
 
 pub struct Session {
     queue: Vec<usize>,
+    pub preset: Preset,
+    pub total_passes: usize,
+    passes: Vec<[Option<f64>; 10]>,
     pub step: usize,
+    // Latest successes for live progress. The report derives scores from all passes.
     pub values: [Option<f64>; 10],
     pub fraction: f32,
     pub samples: Vec<f64>,
@@ -136,11 +140,15 @@ impl Drop for Session {
 }
 
 impl Session {
-    pub fn new(selected: [bool; 10]) -> Self {
+    pub fn new(selected: [bool; 10], preset: Preset, passes: usize) -> Self {
         let queue: Vec<_> = (0..10).filter(|i| selected[*i]).collect();
         assert!(!queue.is_empty());
+        assert!(matches!(passes, 1 | 3 | 5));
         Self {
             queue,
+            preset,
+            total_passes: passes,
+            passes: vec![[None; 10]; passes],
             step: 0,
             values: [None; 10],
             fraction: 0.,
@@ -153,10 +161,26 @@ impl Session {
     }
 
     pub fn len(&self) -> usize {
-        self.queue.len()
+        self.queue.len() * self.total_passes
     }
     pub fn current(&self) -> usize {
-        self.queue[self.step]
+        self.queue[self.step % self.queue.len()]
+    }
+
+    pub fn pass(&self) -> usize {
+        (self.step / self.queue.len() + 1).min(self.total_passes)
+    }
+
+    pub fn result(&self, system: &System, name: String) -> Run {
+        Run::new(
+            name,
+            system.cpu.clone(),
+            system.gpu.clone(),
+            system.ram,
+            self.preset,
+            std::array::from_fn(|i| self.queue.contains(&i)),
+            self.passes.clone(),
+        )
     }
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -179,12 +203,17 @@ impl Session {
 
     fn advance(&mut self, result: Result<f64, String>) {
         let i = self.current();
+        let pass = self.pass();
         match result {
-            Ok(x) if x.is_finite() && x > 0. => self.values[i] = Some(x),
-            Ok(_) => self
-                .errors
-                .push(format!("{} returned no valid samples.", name(i))),
-            Err(why) => self.errors.push(format!("{}: {why}", name(i))),
+            Ok(x) if x.is_finite() && x > 0. => {
+                self.passes[pass - 1][i] = Some(x);
+                self.values[i] = Some(x);
+            }
+            Ok(_) => self.errors.push(format!(
+                "Pass {pass}, {} returned no valid samples.",
+                name(i)
+            )),
+            Err(why) => self.errors.push(format!("Pass {pass}, {}: {why}", name(i))),
         }
         self.worker = None;
         self.fraction = 0.;
@@ -242,7 +271,9 @@ impl Session {
             Some(Err("Requires an OpenGL graphics driver.".into()))
         } else {
             ui.ctx().request_repaint();
-            let result = gpu.show(ui, rect, index - 7, 5.).transpose();
+            let result = gpu
+                .show(ui, rect, index - 7, 8., self.preset.resolution())
+                .transpose();
             let (f, v) = gpu.stats();
             self.sample(f, v);
             result
@@ -257,7 +288,7 @@ impl Session {
             self.advance(result);
             ui.ctx().request_repaint();
         }
-        self.step == self.queue.len()
+        self.step == self.len()
     }
 }
 
@@ -266,7 +297,7 @@ mod tests {
     use super::*;
     #[test]
     fn failed_stage_cannot_rank_but_does_not_discard_successes() {
-        let mut test = Session::new([true; 10]);
+        let mut test = Session::new([true; 10], Preset::Qhd, 1);
         for i in 0..10 {
             assert_eq!(i, test.current());
             test.advance(if i == 8 {
@@ -280,11 +311,36 @@ mod tests {
         assert_eq!(test.values[9], Some(3.));
         assert_eq!(test.values[8], None);
         assert!(
-            System::default()
-                .run("Test".into(), test.values)
+            test.result(&System::default(), "Test".into())
                 .score()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn passes_repeat_the_whole_selection_and_keep_failures() {
+        let mut session = Session::new(group_tests(1), Preset::Ultra, 3);
+        assert_eq!(session.len(), 6);
+        for (step, rate) in [9., 7., 8., 0., 10., 6.].into_iter().enumerate() {
+            assert_eq!(session.pass(), step / 2 + 1);
+            assert_eq!(session.current(), 3 + step % 2);
+            session.sample(0.5, 5.);
+            session.advance(Ok(rate));
+            assert!(session.samples.is_empty() && session.positions.is_empty());
+        }
+        assert_eq!(session.pass(), 3);
+        assert_eq!(session.errors.len(), 1);
+        assert!(session.errors[0].contains("Pass 2"));
+        let run = session.result(&System::default(), "Home".into());
+        assert_eq!(run.preset, Preset::Ultra);
+        assert_eq!(run.selected, group_tests(1));
+        assert_eq!(run.values[3], Some(9.));
+        assert_eq!(run.consistency(3), Some(80.));
+        assert_eq!(run.passes[1][4], None);
+        assert_eq!(run.passes[2][4], Some(6.));
+        assert_eq!(run.values[4], None);
+        assert_eq!(run.consistency(4), None);
+        assert_eq!(run.group(1), None);
     }
     #[test]
     fn groups_cover_the_suite_exactly_once() {

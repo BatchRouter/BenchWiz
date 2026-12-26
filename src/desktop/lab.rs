@@ -3,7 +3,7 @@ mod scores;
 
 use super::{
     EXPORT, PRODUCT, START,
-    board::{BASE, Board, Run, UNITS},
+    board::{BASE, Board, Preset, Run, UNITS},
     card,
     gpu::Gpu,
     heading,
@@ -33,6 +33,10 @@ pub(super) struct Lab {
     system: System,
     hero: Option<egui::TextureHandle>,
     profile: String,
+    preset: Preset,
+    repeat_index: usize,
+    frame_times: std::collections::VecDeque<f32>,
+    last_frame: u64,
     selected: [bool; 10],
     session: Option<Session>,
     reservation: Option<std::fs::File>,
@@ -48,6 +52,52 @@ pub(super) struct Lab {
 }
 
 impl Lab {
+    fn passes(&self) -> usize {
+        [1, 3, 5][self.repeat_index]
+    }
+
+    fn settings(&mut self, ui: &mut Ui) {
+        let p = wiz_ui::palette(ui.ctx());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.;
+            ui.colored_label(p.muted, "GPU");
+            for preset in Preset::ALL {
+                let [w, h] = preset.resolution();
+                ui.selectable_value(&mut self.preset, preset, preset.label())
+                    .on_hover_text(format!("Render at {w} × {h}, regardless of window size"));
+            }
+            ui.add_space(10.);
+            ui.separator();
+            ui.add_space(10.);
+            ui.colored_label(p.muted, "Passes");
+            for (index, count) in [1, 3, 5].into_iter().enumerate() {
+                ui.selectable_value(&mut self.repeat_index, index, format!(" {count} "))
+                    .on_hover_text(if count == 1 {
+                        "Measure once"
+                    } else {
+                        "Repeat the selection and report medians and consistency"
+                    });
+            }
+            if ui.available_width() > 265. {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if self.page == Page::Ranking {
+                        ui.colored_label(p.muted, "Only matching runs are ranked");
+                    } else {
+                        let writes = if self.page == Page::Customize {
+                            256 * usize::from(self.selected[5]) + 64 * usize::from(self.selected[6])
+                        } else {
+                            320
+                        };
+                        ui.colored_label(
+                            p.muted,
+                            format!("Up to {} MiB of temporary writes", writes * self.passes()),
+                        );
+                    }
+                });
+            }
+        });
+    }
+
     pub fn open(gl: Option<&eframe::glow::Context>) -> Self {
         let mut lab = Self {
             system: System::detect(gl),
@@ -92,7 +142,9 @@ impl Lab {
         };
         self.failures.clear();
         self.gpu.reset();
-        self.session = Some(Session::new(tests));
+        self.frame_times.clear();
+        self.last_frame = 0;
+        self.session = Some(Session::new(tests, self.preset, self.passes()));
     }
 
     fn show_run(&mut self, run: Run) {
@@ -102,12 +154,7 @@ impl Lab {
             .board
             .runs
             .iter()
-            .find(|r| {
-                **r != run
-                    && r.at <= run.at
-                    && !r.imported
-                    && r.values.map(|v| v.is_some()) == run.values.map(|v| v.is_some())
-            })
+            .find(|r| **r != run && r.at <= run.at && !r.imported && comparable(r, &run))
             .cloned();
         self.report = Some(run);
         self.page = Page::Report;
@@ -125,11 +172,11 @@ impl Lab {
             return;
         }
         self.failures = std::mem::take(&mut job.errors);
-        if job.values.iter().all(Option::is_none) {
+        let run = job.result(&self.system, self.profile.clone());
+        if run.passes.iter().flatten().all(Option::is_none) {
             self.notice = Some((true, self.failures.join("  ")));
             return;
         }
-        let run = self.system.run(self.profile.clone(), job.values);
         if let Err(e) = self.board.add(run.clone()) {
             self.notice = Some((
                 true,
@@ -282,7 +329,13 @@ impl Lab {
                 {
                     job.cancel();
                 }
-                ui.colored_label(p.muted, format!("Test {} of {}", job.step + 1, job.len()));
+                if job.total_passes > 1 {
+                    ui.colored_label(
+                        p.accent,
+                        format!("Pass {}/{}", job.pass(), job.total_passes),
+                    );
+                }
+                ui.colored_label(p.muted, format!("Test {}/{}", job.step + 1, job.len()));
             });
         });
         ui.colored_label(p.muted, session::description(i));
@@ -361,6 +414,18 @@ impl Lab {
             }
         }
         ui.add_space(8.);
+        let frames = self.gpu.frames();
+        let ms = self.gpu.last_ms() as f32;
+        if frames < self.last_frame || frames == 0 {
+            self.frame_times.clear();
+        }
+        if frames > self.last_frame && ms > 0. && ms.is_finite() {
+            if self.frame_times.len() == 100 {
+                self.frame_times.pop_front();
+            }
+            self.frame_times.push_back(ms);
+        }
+        self.last_frame = frames;
         ui.horizontal(|ui| {
             let live = job.samples.last().map_or_else(
                 || "Warming up…".to_owned(),
@@ -372,14 +437,41 @@ impl Lab {
                     .color(color),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.colored_label(
-                    p.muted,
-                    if i >= 7 {
-                        "GPU   /   1280 × 720"
-                    } else {
-                        GROUPS[g]
-                    },
-                );
+                if i < 7 {
+                    ui.colored_label(p.muted, GROUPS[g]);
+                } else {
+                    let [w, h] = job.preset.resolution();
+                    ui.colored_label(p.muted, format!("{w} × {h}"));
+                    if frames > 0 {
+                        ui.separator();
+                        ui.colored_label(p.text, format!("{frames} frames"));
+                        ui.separator();
+                        ui.colored_label(p.text, format!("{ms:.2} ms/frame"))
+                            .on_hover_text(
+                                "Average render time per frame in the latest completed batch",
+                            );
+                        if ui.available_width() > 170. {
+                            let (r, resp) =
+                                ui.allocate_exact_size(vec2(150., 25.), egui::Sense::hover());
+                            let peak = self.frame_times.iter().copied().fold(0.01_f32, f32::max);
+                            let points = self
+                                .frame_times
+                                .iter()
+                                .rev()
+                                .enumerate()
+                                .map(|(n, v)| {
+                                    pos2(
+                                        r.right() - n as f32 * 1.5,
+                                        r.bottom() - r.height() * v / peak,
+                                    )
+                                })
+                                .collect();
+                            ui.painter()
+                                .add(egui::Shape::line(points, Stroke::new(1.5_f32, color)));
+                            resp.on_hover_text("Recent batch times per frame. Lower is faster.");
+                        }
+                    }
+                }
             });
         });
         ui.add_space(4.);
@@ -398,6 +490,10 @@ impl Lab {
             ui.ctx().request_repaint();
         }
     }
+}
+
+fn comparable(a: &Run, b: &Run) -> bool {
+    a.preset == b.preset && a.passes.len() == b.passes.len() && a.selected == b.selected
 }
 
 fn tint(ui: &Ui, g: usize) -> Color32 {

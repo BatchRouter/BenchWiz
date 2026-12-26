@@ -11,14 +11,14 @@
   <script defer src="./assets/wiz-analytics.js" data-measurement-id="G-6HKJ3SD5HG"></script>
   <!-- /wiz:assets -->
   <!-- wiz:seo -->
-  <title>BenchWiz | Run Command and Storage Benchmarks</title>
-  <meta name="description" content="Time commands and file I/O in the desktop app or with bwiz. Compare repeated trials and export BenchWiz results as JSON.">
+  <title>BenchWiz | CPU, GPU, Memory and Storage Benchmarks</title>
+  <meta name="description" content="Benchmark CPU, GPU, RAM and storage in ten tests. Watch live 3D scenes up to 4K and compare scores with friends offline.">
   <link rel="canonical" href="https://batchrouter.github.io/BenchWiz/">
   <meta name="robots" content="max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="BenchWiz">
-  <meta property="og:title" content="BenchWiz | Run Command and Storage Benchmarks">
-  <meta property="og:description" content="Time commands and file I/O in the desktop app or with bwiz. Compare repeated trials and export BenchWiz results as JSON.">
+  <meta property="og:title" content="BenchWiz | CPU, GPU, Memory and Storage Benchmarks">
+  <meta property="og:description" content="Benchmark CPU, GPU, RAM and storage in ten tests. Watch live 3D scenes up to 4K and compare scores with friends offline.">
   <meta property="og:url" content="https://batchrouter.github.io/BenchWiz/">
   <meta property="og:image" content="https://batchrouter.github.io/BenchWiz/assets/social-card.png">
   <meta property="og:image:type" content="image/png">
@@ -26,8 +26,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="BenchWiz measures repeated command runs and sequential file I/O.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="BenchWiz | Run Command and Storage Benchmarks">
-  <meta name="twitter:description" content="Time commands and file I/O in the desktop app or with bwiz. Compare repeated trials and export BenchWiz results as JSON.">
+  <meta name="twitter:title" content="BenchWiz | CPU, GPU, Memory and Storage Benchmarks">
+  <meta name="twitter:description" content="Benchmark CPU, GPU, RAM and storage in ten tests. Watch live 3D scenes up to 4K and compare scores with friends offline.">
   <meta name="twitter:image" content="https://batchrouter.github.io/BenchWiz/assets/social-card.png">
   <meta name="twitter:image:alt" content="BenchWiz measures repeated command runs and sequential file I/O.">
   <script type="application/ld+json">
@@ -35,7 +35,7 @@
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     "url": "https://batchrouter.github.io/BenchWiz/",
-    "description": "Time commands and file I/O in the desktop app or with bwiz. Compare repeated trials and export BenchWiz results as JSON.",
+    "description": "Benchmark CPU, GPU, RAM and storage in ten tests. Watch live 3D scenes up to 4K and compare scores with friends offline.",
     "publisher": {
       "@type": "Organization",
       "name": "BatchRouter",
@@ -79,8 +79,8 @@
   <section class="hero" aria-labelledby="page-title">
     <div class="frame hero-grid">
       <div class="hero-copy">
-        <h1 id="page-title">Time commands and file I/O.</h1>
-        <p>Time repeated commands, compare alternatives, and measure temporary-file I/O from the desktop or with the bwiz command. Export every sample for your own analysis.</p>
+        <h1 id="page-title">Put your hardware to the test.</h1>
+        <p>Measure CPU, graphics, memory and storage in ten tests. Fly over a volcanic coast, trace reflections and animate 76,800 pillars. Choose 1080p, 1440p or 4K.</p>
         <div class="ewz-panel">
           <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
           <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
@@ -108,7 +108,8 @@ Sequential read (after write)
   <div class="frame">
     <section class="section" id="usage" aria-labelledby="usage-title">
       <h2 id="usage-title">Run a benchmark</h2>
-      <p>Run <code>bwiz desktop</code> to open the desktop workspace. Choose Command, Compare or File I/O, set warmups and trials, then start the run. Review the sample chart, median, spread and throughput, or export the raw timings as JSON.</p>
+      <p>Run <code>bwiz desktop</code> to open the desktop workspace. Choose a GPU resolution and one, three or five passes. Run the full suite for a system score or pick individual tests in Customize. Compare similar runs on the offline leaderboard or import results from friends. <a href="https://github.com/BatchRouter/BenchWiz/blob/main/HARDWARE.md">How scoring works</a>.</p>
+      <p>Open Tools for command timing, comparisons and file I/O. Set warmups and trials, review the sample chart and throughput, or export the raw timings as JSON.</p>
       <p>Use <code>bwiz --help</code> from your terminal to see all commands. Older scripts can keep using <code>benchwiz</code>.</p>
       <div class="example-grid">
         <article class="example">
@@ -143,7 +144,7 @@ Sequential read (after write)
     </section>
     <section class="section" id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install BenchWiz</h2>
-      <p>BenchWiz v0.3.0 has installers and portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
+      <p>BenchWiz v0.4.0 has installers and portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
       <div class="ewz-panel">
         <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
         <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
@@ -155,41 +156,41 @@ Sequential read (after write)
           <h3>Windows</h3>
           <p>Run in 64-bit PowerShell.</p>
           <pre tabindex="0"><code>Invoke-WebRequest https://batchrouter.github.io/BenchWiz/install.ps1 -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.3.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.4.0
 &amp; &quot;$env:LOCALAPPDATA\BenchWiz\bwiz.exe&quot; --version</code></pre>
         </article>
         <article class="install-card">
           <h3>macOS and Linux</h3>
           <p>Run in a POSIX shell with curl. macOS supports Intel and Apple Silicon. Linux packages target x64 and ARM64 with glibc. The desktop needs X11 or Wayland with OpenGL and a file chooser portal.</p>
           <pre tabindex="0"><code>curl -fsSLo install.sh https://batchrouter.github.io/BenchWiz/install.sh
-sh ./install.sh v0.3.0
+sh ./install.sh v0.4.0
 &quot;${XDG_BIN_HOME:-$HOME/.local/bin}/bwiz&quot; --version</code></pre>
         </article>
       </div>
       <p>On Windows, the installer adds both command names to your user PATH and creates a BenchWiz Start menu shortcut. On macOS and Linux, add <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> to your <code>PATH</code>.</p>
       <h3 class="notes">Installers</h3>
       <ul class="downloads" role="list">
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/BenchWiz-Setup.ewz">BenchWiz-Setup.ewz for every system, with ExeWiz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-windows-x64-setup.exe">Windows x64 setup</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-windows-arm64-setup.exe">Windows ARM64 setup</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-macos-universal.dmg">macOS disk image</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-macos-universal.pkg">macOS package</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.deb">Linux x64 DEB</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.rpm">Linux x64 RPM</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.deb">Linux ARM64 DEB</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.rpm">Linux ARM64 RPM</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/BenchWiz-Setup.ewz">BenchWiz-Setup.ewz for every system, with ExeWiz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-windows-x64-setup.exe">Windows x64 setup</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-windows-arm64-setup.exe">Windows ARM64 setup</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-macos-universal.dmg">macOS disk image</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-macos-universal.pkg">macOS package</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-x64.deb">Linux x64 DEB</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-x64.rpm">Linux x64 RPM</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-arm64.deb">Linux ARM64 DEB</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-arm64.rpm">Linux ARM64 RPM</a></li>
       </ul>
       <h3 class="notes">Portable files</h3>
       <ul class="downloads" role="list">
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-pc-windows-msvc.zip">Windows ARM64 ZIP</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-0.3.0-aarch64-unknown-linux-gnu.tar.gz">Linux ARM64 tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-x64.AppImage">Linux x64 AppImage</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/benchwiz-linux-arm64.AppImage">Linux ARM64 AppImage</a></li>
-        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.3.0/SHA256SUMS">SHA256SUMS</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-aarch64-pc-windows-msvc.zip">Windows ARM64 ZIP</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-0.4.0-aarch64-unknown-linux-gnu.tar.gz">Linux ARM64 tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-x64.AppImage">Linux x64 AppImage</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/benchwiz-linux-arm64.AppImage">Linux ARM64 AppImage</a></li>
+        <li><a href="https://github.com/BatchRouter/BenchWiz/releases/download/v0.4.0/SHA256SUMS">SHA256SUMS</a></li>
       </ul>
       <p>Extract an archive to run <code>bwiz desktop</code> or <code>bwiz --help</code>, or <a href="https://github.com/BatchRouter/BenchWiz#build-from-source">build BenchWiz from source</a>.</p>
     </section>

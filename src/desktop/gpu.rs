@@ -33,6 +33,7 @@ struct State {
 
 struct Sample {
     scene: usize,
+    resolution: [u32; 2],
     duration: f64,
     elapsed: f64,
     frames: u64,
@@ -54,7 +55,7 @@ impl Sample {
         // Drain queued window work before starting the timer. Bound each new
         // batch by the previous throughput so slow adapters start at one draw.
         unsafe { gl.finish() };
-        let animation_time = self.warmup.min(0.35) + self.elapsed;
+        let animation_time = self.warmup.min(0.5) + self.elapsed;
         let start = Instant::now();
         for i in 0..self.batch {
             let frame_time = animation_time + f64::from(i) * self.frame_interval;
@@ -63,13 +64,13 @@ impl Sample {
         unsafe { gl.finish() };
         let elapsed = start.elapsed().as_secs_f64().max(1.0e-9);
         self.frame_interval = elapsed / f64::from(self.batch);
-        if self.warmup < 0.35 {
+        if self.warmup < 0.5 {
             self.warmup += elapsed;
         } else {
             self.elapsed += elapsed;
             self.frames += u64::from(self.batch);
         }
-        self.batch = (0.010 / self.frame_interval).round().clamp(1.0, 64.0) as u32;
+        self.batch = (0.014 / self.frame_interval).round().clamp(1.0, 64.0) as u32;
     }
 }
 
@@ -80,9 +81,13 @@ impl Gpu {
         rect: egui::Rect,
         scene: usize,
         seconds: f32,
+        resolution: [u32; 2],
     ) -> Result<Option<f64>, String> {
         if scene >= NAMES.len() || !seconds.is_finite() || seconds <= 0.0 {
             return Err("Invalid GPU scene or duration.".into());
+        }
+        if !matches!(resolution, [1920, 1080] | [2560, 1440] | [3840, 2160]) {
+            return Err("Choose a 1080p, 1440p or 4K GPU preset.".into());
         }
         let mut state = self.state.lock().unwrap();
         if let Some(error) = &state.error {
@@ -90,6 +95,7 @@ impl Gpu {
         }
         let sample = state.sample.get_or_insert_with(|| Sample {
             scene,
+            resolution,
             duration: f64::from(seconds),
             elapsed: 0.0,
             frames: 0,
@@ -97,6 +103,12 @@ impl Gpu {
             batch: 1,
             frame_interval: 0.0,
         });
+        if sample.scene != scene
+            || sample.resolution != resolution
+            || sample.duration != f64::from(seconds)
+        {
+            return Err("The GPU test settings changed during a run.".into());
+        }
         if sample.elapsed >= sample.duration {
             return Ok(Some(sample.fps()));
         }
@@ -150,6 +162,20 @@ impl Gpu {
                 sample.fps(),
             )
         })
+    }
+
+    pub fn frames(&self) -> u64 {
+        let state = self.state.lock().unwrap();
+        state.sample.as_ref().map_or(0, |sample| sample.frames)
+    }
+
+    pub fn last_ms(&self) -> f64 {
+        let state = self.state.lock().unwrap();
+        state
+            .sample
+            .as_ref()
+            .filter(|sample| sample.frames > 0)
+            .map_or(0.0, |sample| sample.frame_interval * 1000.0)
     }
 
     pub fn reset(&mut self) {

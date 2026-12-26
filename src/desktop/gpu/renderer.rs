@@ -2,8 +2,6 @@ use eframe::glow::{self, Context, HasContext};
 
 use super::Sample;
 
-const WIDTH: i32 = 1280;
-const HEIGHT: i32 = 720;
 const COMMON: &str = include_str!("common.glsl");
 const SCREEN: &str = include_str!("screen.vert");
 const SHADERS: [(&str, &str); 3] = [
@@ -19,6 +17,7 @@ struct Scene {
 
 #[derive(Default)]
 pub(super) struct Renderer {
+    resolution: [u32; 2],
     target: Option<glow::Framebuffer>,
     color: Option<glow::Renderbuffer>,
     depth: Option<glow::Renderbuffer>,
@@ -101,6 +100,15 @@ impl Renderer {
                         .into(),
                 );
             }
+            let [width, height] = self.resolution.map(|size| size as i32);
+            let max_size = gl.get_parameter_i32(glow::MAX_RENDERBUFFER_SIZE);
+            let mut viewport_limit = [0; 2];
+            gl.get_parameter_i32_slice(glow::MAX_VIEWPORT_DIMS, &mut viewport_limit);
+            if width > max_size.min(viewport_limit[0]) || height > max_size.min(viewport_limit[1]) {
+                return Err(format!(
+                    "This adapter does not support a {width} x {height} target."
+                ));
+            }
             self.vao = Some(gl.create_vertex_array()?);
             self.target = Some(gl.create_framebuffer()?);
             gl.bind_framebuffer(glow::FRAMEBUFFER, self.target);
@@ -114,11 +122,13 @@ impl Renderer {
             ] {
                 *storage = Some(gl.create_renderbuffer()?);
                 gl.bind_renderbuffer(glow::RENDERBUFFER, *storage);
-                gl.renderbuffer_storage(glow::RENDERBUFFER, format, WIDTH, HEIGHT);
+                gl.renderbuffer_storage(glow::RENDERBUFFER, format, width, height);
                 gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, point, glow::RENDERBUFFER, *storage);
             }
             if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
-                return Err("Could not allocate the 1280 × 720 GPU target.".into());
+                return Err(format!(
+                    "Could not allocate the {width} x {height} GPU target."
+                ));
             }
             for (vertex, fragment) in SHADERS {
                 self.scenes.push(program(gl, vertex, fragment)?);
@@ -184,8 +194,20 @@ pub(super) fn paint(
         let caps = [glow::BLEND, glow::DEPTH_TEST, glow::SCISSOR_TEST];
         let saved = caps.map(|cap| gl.is_enabled(cap));
         let result = (|| {
+            // A preset change replaces the entire target before timing starts.
+            // Release old storage first so memory use stays bounded on small GPUs.
+            if renderer
+                .as_ref()
+                .is_some_and(|r| r.resolution != sample.resolution)
+                && let Some(old) = renderer.take()
+            {
+                old.destroy(gl);
+            }
             if renderer.is_none() {
-                let mut new = Renderer::default();
+                let mut new = Renderer {
+                    resolution: sample.resolution,
+                    ..Renderer::default()
+                };
                 if let Err(error) = new.init(gl) {
                     new.destroy(gl);
                     return Err(error);
@@ -193,6 +215,7 @@ pub(super) fn paint(
                 *renderer = Some(new);
             }
             let renderer = renderer.as_ref().unwrap();
+            let [width, height] = renderer.resolution.map(|size| size as i32);
             gl.disable(glow::SCISSOR_TEST);
             gl.disable(glow::BLEND);
             if sample.scene == 2 {
@@ -202,7 +225,7 @@ pub(super) fn paint(
                 gl.disable(glow::DEPTH_TEST);
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, renderer.target);
-            gl.viewport(0, 0, WIDTH, HEIGHT);
+            gl.viewport(0, 0, width, height);
             gl.bind_vertex_array(renderer.vao);
             gl.use_program(Some(renderer.scenes[sample.scene].program));
             sample.render(gl, renderer);
@@ -212,8 +235,8 @@ pub(super) fn paint(
                 gl.blit_framebuffer(
                     0,
                     0,
-                    WIDTH,
-                    HEIGHT,
+                    width,
+                    height,
                     x,
                     y,
                     x + w,

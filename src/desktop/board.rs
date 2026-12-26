@@ -15,10 +15,11 @@ pub const UNITS: [&str; 10] = [
 pub const BASE: [f64; 10] = [4000., 32000., 1400., 16., 7., 1000., 2000., 60., 60., 60.];
 const GROUPS: [std::ops::Range<usize>; 4] = [0..3, 3..5, 5..7, 7..10];
 const MAX_RUNS: usize = 1000;
+const MAX_HISTORY_BYTES: u64 = 4 * 1024 * 1024;
 const HISTORY: &str = if cfg!(debug_assertions) {
-    "history-v1-debug.json"
+    "history-v2-debug.json"
 } else {
-    "history-v1.json"
+    "history-v2.json"
 };
 const LOCK: &str = "history.lock";
 const SESSION: &str = "hardware.lock";
@@ -26,9 +27,40 @@ const SESSION: &str = "hardware.lock";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 enum Suite {
     #[default]
-    #[cfg_attr(debug_assertions, serde(rename = "benchwiz-hardware-v1-debug"))]
-    #[cfg_attr(not(debug_assertions), serde(rename = "benchwiz-hardware-v1"))]
-    V1,
+    #[cfg_attr(debug_assertions, serde(rename = "benchwiz-hardware-v2-debug"))]
+    #[cfg_attr(not(debug_assertions), serde(rename = "benchwiz-hardware-v2"))]
+    V2,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Preset {
+    #[serde(rename = "1080p")]
+    Hd,
+    #[default]
+    #[serde(rename = "1440p")]
+    Qhd,
+    #[serde(rename = "4K")]
+    Ultra,
+}
+
+impl Preset {
+    pub const ALL: [Self; 3] = [Self::Hd, Self::Qhd, Self::Ultra];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hd => "1080p",
+            Self::Qhd => "1440p",
+            Self::Ultra => "4K",
+        }
+    }
+
+    pub fn resolution(self) -> [u32; 2] {
+        match self {
+            Self::Hd => [1920, 1080],
+            Self::Qhd => [2560, 1440],
+            Self::Ultra => [3840, 2160],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,6 +71,11 @@ pub struct Run {
     pub gpu: String,
     pub ram_gib: u32,
     pub at: u64,
+    pub preset: Preset,
+    pub selected: [bool; 10],
+    pub passes: Vec<[Option<f64>; 10]>,
+    // Rebuild medians from the original rates on every load and import.
+    #[serde(skip)]
     pub values: [Option<f64>; 10],
     #[serde(default)]
     pub imported: bool,
@@ -72,18 +109,54 @@ impl Run {
         cpu: String,
         gpu: String,
         ram_gib: u32,
-        values: [Option<f64>; 10],
+        preset: Preset,
+        selected: [bool; 10],
+        passes: Vec<[Option<f64>; 10]>,
     ) -> Self {
         let name = name.trim();
-        Self {
+        let mut run = Self {
             name: if name.is_empty() { "Local" } else { name }.to_owned(),
             cpu,
             gpu,
             ram_gib,
             at: now(),
-            values,
+            preset,
+            selected,
+            passes,
+            values: [None; 10],
             imported: false,
+        };
+        run.summarize();
+        run
+    }
+
+    fn summarize(&mut self) {
+        self.values = std::array::from_fn(|i| {
+            if !self.selected[i] || !matches!(self.passes.len(), 1 | 3 | 5) {
+                return None;
+            }
+            let mut rates = [0.; 5];
+            for (slot, pass) in rates.iter_mut().zip(&self.passes) {
+                *slot = pass[i]?;
+            }
+            let measured = &mut rates[..self.passes.len()];
+            measured.sort_unstable_by(f64::total_cmp);
+            Some(measured[measured.len() / 2])
+        });
+    }
+
+    pub fn consistency(&self, index: usize) -> Option<f64> {
+        if self.passes.len() < 2 || self.values.get(index)?.is_none() {
+            return None;
         }
+        let mut worst = f64::INFINITY;
+        let mut best = 0_f64;
+        for pass in &self.passes {
+            let rate = pass[index]?;
+            worst = worst.min(rate);
+            best = best.max(rate);
+        }
+        Some(100. * (worst / best))
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -96,17 +169,24 @@ impl Run {
         if self.at == 0 || self.at > 253_402_300_799 || self.ram_gib > 1_048_576 {
             return Err("Invalid run date or memory capacity.".into());
         }
-        if self.values.iter().all(Option::is_none) {
+        if !matches!(self.passes.len(), 1 | 3 | 5) {
+            return Err("Choose 1, 3 or 5 benchmark passes.".into());
+        }
+        if self.passes.iter().flatten().all(Option::is_none) {
             return Err("This run has no measurements.".into());
         }
-        for (index, value) in self.values.iter().enumerate() {
-            if let Some(rate) = value
-                && !(0.000_001..=10_000.).contains(&(rate / BASE[index]))
-            {
-                return Err(format!(
-                    "Invalid or out-of-range measurement {}.",
-                    index + 1
-                ));
+        for (pass, rates) in self.passes.iter().enumerate() {
+            for (index, value) in rates.iter().enumerate() {
+                if let Some(rate) = value
+                    && (!self.selected[index]
+                        || !(0.000_001..=10_000.).contains(&(rate / BASE[index])))
+                {
+                    return Err(format!(
+                        "Invalid measurement {} in pass {}.",
+                        index + 1,
+                        pass + 1
+                    ));
+                }
             }
         }
         Ok(())
@@ -148,6 +228,8 @@ impl Run {
             .is_some_and(|name| {
                 name.eq_ignore_ascii_case("history-v1.json")
                     || name.eq_ignore_ascii_case("history-v1-debug.json")
+                    || name.eq_ignore_ascii_case("history-v2.json")
+                    || name.eq_ignore_ascii_case("history-v2-debug.json")
                     || name.eq_ignore_ascii_case(LOCK)
                     || name.eq_ignore_ascii_case(SESSION)
             })
@@ -158,7 +240,7 @@ impl Run {
             );
         }
         let share = Share {
-            suite: Suite::V1,
+            suite: Suite::V2,
             run: self.clone(),
         };
         save(path, &share)
@@ -206,34 +288,37 @@ impl Board {
 
     fn load_from(path: &Path) -> Result<Self, String> {
         let mut board: Self = match File::open(path) {
-            Ok(file) => read(file, path, 4 * 1024 * 1024)?,
+            Ok(file) => read(file, path, MAX_HISTORY_BYTES)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Self::default(),
             Err(error) => return Err(format!("Cannot open {}. {error}", path.display())),
         };
         if board.runs.len() > MAX_RUNS {
             return Err("History exceeds the 1,000-run limit.".into());
         }
-        for run in &board.runs {
+        for run in &mut board.runs {
             run.validate()?;
+            run.summarize();
         }
         board.runs.sort_by_key(|run| Reverse(run.at));
         board.path = Some(path.to_owned());
         Ok(board)
     }
 
-    pub fn ranking(&self) -> Vec<usize> {
+    pub fn ranking(&self, preset: Preset, passes: usize) -> Vec<usize> {
         let mut scores: Vec<_> = self
             .runs
             .iter()
             .enumerate()
+            .filter(|(_, run)| run.preset == preset && run.passes.len() == passes)
             .filter_map(|(index, run)| Some((Reverse(run.score()?), index)))
             .collect();
         scores.sort_unstable();
         scores.into_iter().map(|(_, index)| index).collect()
     }
 
-    pub fn add(&mut self, run: Run) -> Result<(), String> {
+    pub fn add(&mut self, mut run: Run) -> Result<(), String> {
         run.validate()?;
+        run.summarize();
         self.update(|runs| {
             if runs.iter().any(|saved| {
                 saved.at == run.at
@@ -241,7 +326,9 @@ impl Board {
                     && saved.cpu == run.cpu
                     && saved.gpu == run.gpu
                     && saved.ram_gib == run.ram_gib
-                    && saved.values == run.values
+                    && saved.preset == run.preset
+                    && saved.selected == run.selected
+                    && saved.passes == run.passes
             }) {
                 return Err("This run is already in your history.".into());
             }
@@ -341,7 +428,7 @@ fn read<T: serde::de::DeserializeOwned>(file: File, path: &Path, limit: u64) -> 
         ));
     }
     serde_json::from_slice(&bytes)
-        .map_err(|error| format!("Invalid BenchWiz v1 file {}. {error}", path.display()))
+        .map_err(|error| format!("Invalid BenchWiz v2 file {}. {error}", path.display()))
 }
 
 fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {

@@ -60,14 +60,32 @@ impl Lab {
         );
         text(
             5.,
-            "10 tests    ·    3 animated GPU scenes    ·    ~45 sec",
+            &format!(
+                "10 tests    ·    3 live {} scenes    ·    ~{} min",
+                self.preset.label(),
+                self.passes()
+            ),
             if compact { 13. } else { 15. },
             fonts::REGULAR,
             Color32::from_rgb(210, 223, 215),
         );
         let at = origin + vec2(0., 36.);
-        if action(ui,Rect::from_min_size(at,vec2(166.,43.)),Icon::Play,"Run full test",green,Color32::from_rgb(18,34,20))
-            .on_hover_text("Run all ten tests. Uses all available CPU cores (up to 64) and writes up to 320 MiB of temporary data. Escape cancels.").clicked() { self.start([true;10]); }
+        if action(
+            ui,
+            Rect::from_min_size(at, vec2(166., 43.)),
+            Icon::Play,
+            "Run full test",
+            green,
+            Color32::from_rgb(18, 34, 20),
+        )
+        .on_hover_text(format!(
+            "Uses up to 64 CPU threads and writes up to {} MiB of temporary data. Escape cancels.",
+            320 * self.passes()
+        ))
+        .clicked()
+        {
+            self.start([true; 10]);
+        }
         if action(
             ui,
             Rect::from_min_size(at + vec2(178., 0.), vec2(146., 43.)),
@@ -84,7 +102,9 @@ impl Lab {
 
     pub(super) fn dashboard(&mut self, ui: &mut Ui) {
         self.banner(ui);
-        ui.add_space(19.);
+        ui.add_space(9.);
+        self.settings(ui);
+        ui.add_space(9.);
         ui.horizontal(|ui| {
             heading(ui, "Component tests", 20.);
             if let Some(load) = self.system.idle_usage(ui.ctx()) {
@@ -147,7 +167,10 @@ impl Lab {
                             0 => format!("{} threads   ·   3 tests", self.system.threads),
                             1 => "Bandwidth & random access".into(),
                             2 => "Synced write & cached read".into(),
-                            _ => "3 scenes   ·   1280 × 720".into(),
+                            _ => {
+                                let [w, h] = self.preset.resolution();
+                                format!("3 scenes   ·   {w} × {h}")
+                            }
                         };
                         let mut body = ui.new_child(
                             UiBuilder::new()
@@ -248,6 +271,7 @@ impl Lab {
             }
         });
         ui.add_space(4.);
+        self.settings(ui);
         ui.colored_label(p.muted,"Select all ten tests to earn a system score. Each complete component gets its own score.");
         ui.add_space(11.);
         for g in ORDER {
@@ -263,7 +287,7 @@ impl Lab {
                     if g == 3 {
                         ui.colored_label(
                             tint(ui, g),
-                            "1280 × 720   /   5 measured seconds per scene",
+                            format!("{}   /   8 measured seconds per scene", self.preset.label()),
                         );
                     }
                 });

@@ -16,15 +16,17 @@ fn date(at: u64) -> String {
 }
 
 fn suite(run: &Run) -> &'static str {
-    session::title(run.values.map(|v| v.is_some()))
+    session::title(run.selected)
 }
 
 fn caption(run: &Run) -> String {
     let origin = if run.imported { "  ·  Imported" } else { "" };
     format!(
-        "{}  ·  {}  ·  {}{origin}",
+        "{}  ·  {}  ·  {}  ·  {}×  ·  {}{origin}",
         run.name,
         suite(run),
+        run.preset.label(),
+        run.passes.len(),
         date(run.at)
     )
 }
@@ -87,7 +89,12 @@ impl Lab {
         } else {
             "Local"
         };
-        let sub = format!("{}   ·   {origin}", date(run.at));
+        let sub = format!(
+            "{}  ·  {}×  ·  {origin}  ·  {}",
+            run.preset.label(),
+            run.passes.len(),
+            date(run.at)
+        );
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 64.), Sense::click());
         resp.widget_info(|| {
             WidgetInfo::labeled(WidgetType::Button, true, format!("{title}, {sub}, {score}"))
@@ -102,7 +109,12 @@ impl Lab {
                 Align2::LEFT_CENTER,
                 format!("#{rank}"),
                 fonts::font(ui.ctx(), 18., fonts::BRAND),
-                if rank <= 3 { p.accent } else { p.muted },
+                match rank {
+                    1 if !p.light => Color32::from_rgb(255, 209, 94),
+                    2 if !p.light => Color32::from_rgb(202, 220, 241),
+                    3 if !p.light => Color32::from_rgb(238, 162, 117),
+                    _ => p.muted,
+                },
             );
             x += 65.;
         }
@@ -189,9 +201,13 @@ impl Lab {
         } else {
             "Newest first. Open a run to see measurements, compare results or export a copy."
         });
-        ui.add_space(14.);
+        if ranked {
+            ui.add_space(7.);
+            self.settings(ui);
+        }
+        ui.add_space(12.);
         let mut rows: Vec<usize> = if ranked {
-            self.board.ranking()
+            self.board.ranking(self.preset, self.passes())
         } else {
             (0..self.board.runs.len()).collect()
         };
@@ -212,7 +228,7 @@ impl Lab {
                     heading(
                         ui,
                         if ranked {
-                            "No full system scores yet"
+                            "No full scores for these settings"
                         } else {
                             "No matching runs"
                         },
@@ -244,12 +260,18 @@ impl Lab {
                 self.notice = None;
             }
             heading(ui, suite(&run), 24.);
+            ui.colored_label(
+                p.accent,
+                format!("{}  ·  {}×", run.preset.label(), run.passes.len()),
+            );
             if ui
                 .add(Button::primary(Icon::Refresh, "Run again"))
                 .on_hover_text("Repeat these tests on this computer under the current profile")
                 .clicked()
             {
-                self.start(run.values.map(|v| v.is_some()));
+                self.preset = run.preset;
+                self.repeat_index = run.passes.len() / 2;
+                self.start(run.selected);
             }
             if ui
                 .add(Button::secondary(Icon::File, "Export JSON"))
@@ -347,7 +369,12 @@ impl Lab {
                 .truncate()
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.compare, None, "No comparison");
-                    for other in self.board.runs.iter().filter(|r| **r != run) {
+                    for other in self
+                        .board
+                        .runs
+                        .iter()
+                        .filter(|r| **r != run && comparable(r, &run))
+                    {
                         if ui
                             .selectable_label(self.compare.as_ref() == Some(other), caption(other))
                             .clicked()
@@ -355,13 +382,36 @@ impl Lab {
                             self.compare = Some(other.clone());
                         }
                     }
-                });
+                })
+                .response
+                .on_hover_text("Same tests, GPU resolution and pass count");
         });
         ui.add_space(6.);
         let wide = ui.available_width() > 720.;
+        let repeated = run.passes.len() > 1;
+        if repeated {
+            let lowest = (0..10)
+                .filter_map(|i| run.consistency(i).map(|v| (i, v)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((i, pct)) = lowest {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{}-pass medians", run.passes.len()));
+                    ui.colored_label(
+                        p.muted,
+                        format!("Lowest consistency   ·   {}   {pct:.1}%", session::name(i)),
+                    );
+                });
+            }
+        }
         for g in ORDER {
             for &i in TESTS[g] {
                 let Some(value) = run.values[i] else {
+                    if run.selected[i] {
+                        ui.colored_label(
+                            p.warning,
+                            format!("{}   ·   Incomplete", session::name(i)),
+                        );
+                    }
                     continue;
                 };
                 let old = self.compare.as_ref().and_then(|r| r.values[i]);
@@ -378,10 +428,12 @@ impl Lab {
                     p.text,
                 );
                 let edge = r.right() - if wide { 320. } else { 264. };
+                let stability = run.consistency(i);
+                let reserve = if stability.is_some() { 76. } else { 0. };
                 if wide {
                     let bar = Rect::from_min_max(
                         pos2(r.left() + 197., r.center().y - 3.),
-                        pos2(edge - 15., r.center().y + 3.),
+                        pos2(edge - 15. - reserve, r.center().y + 3.),
                     );
                     let ratio = (value / BASE[i]) as f32;
                     let fraction = ratio / (1. + ratio);
@@ -395,6 +447,15 @@ impl Lab {
                         bar.center().x,
                         bar.expand(2.).y_range(),
                         Stroke::new(1.0_f32, p.text),
+                    );
+                }
+                if let Some(pct) = stability {
+                    painter.text(
+                        pos2(edge - 13., r.center().y),
+                        Align2::RIGHT_CENTER,
+                        format!("{pct:.1}%"),
+                        fonts::font(ui.ctx(), 13., fonts::LABEL),
+                        color,
                     );
                 }
                 painter.text(
@@ -421,18 +482,54 @@ impl Lab {
                         if percent >= 0. { p.accent } else { p.warning },
                     );
                 }
-                resp.on_hover_text(format!(
-                    "{}  Reference: {} {}",
-                    session::description(i),
-                    BASE[i],
-                    UNITS[i]
-                ));
+                resp.on_hover_ui(|ui| {
+                    ui.label(session::description(i));
+                    ui.label(format!("Reference  {} {}", BASE[i], UNITS[i]));
+                    if repeated {
+                        for (n, pass) in run.passes.iter().enumerate() {
+                            if let Some(v) = pass[i] {
+                                ui.label(format!("Pass {}   {v:.2} {}", n + 1, UNITS[i]));
+                            }
+                        }
+                    }
+                });
             }
         }
         ui.add_space(10.);
-        ui.colored_label(p.muted,"Higher is better. The center mark shows the reference rate. A system score needs all ten tests.");
+        if repeated {
+            ui.colored_label(p.muted,"Consistency is the slowest rate divided by the fastest. Hover a row for each pass.");
+            ui.collapsing("All passes", |ui| {
+                egui::ScrollArea::horizontal().show(ui, |ui| {
+                    egui::Grid::new("pass-details")
+                        .striped(true)
+                        .show(ui, |ui| {
+                            ui.label("Test");
+                            for n in 1..=run.passes.len() {
+                                ui.label(format!("Pass {n}"));
+                            }
+                            ui.label("Unit");
+                            ui.end_row();
+                            for (i, &unit) in UNITS.iter().enumerate() {
+                                if !run.selected[i] {
+                                    continue;
+                                }
+                                ui.label(session::name(i));
+                                for pass in &run.passes {
+                                    ui.label(pass[i].map_or_else(
+                                        || "Failed".to_owned(),
+                                        |v| format!("{v:.2}"),
+                                    ));
+                                }
+                                ui.label(unit);
+                                ui.end_row();
+                            }
+                        });
+                });
+            });
+        }
+        ui.colored_label(p.muted,"Higher is better. A system score needs all ten tests. Compare runs at the same resolution.");
         ui.collapsing("How scores work",|ui| {
-            ui.label("BenchWiz v1 divides each measured rate by its reference, then takes a geometric mean within each component. The geometric mean of the four component ratios × 1,000 gives the system score. The four components have equal weight. These references define a scale, not a population average.");
+            ui.label("BenchWiz v2 divides each median rate by its reference, marked at the center of the bar. It takes the geometric mean within each component, then the geometric mean of those four ratios × 1,000. Each component has equal weight. The references define a fixed scale.");
             for (i,v) in BASE.iter().enumerate() { ui.label(format!("{}   ·   {v} {}",session::name(i),UNITS[i])); }
         });
     }
