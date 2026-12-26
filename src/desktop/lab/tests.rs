@@ -110,3 +110,49 @@ fn custom_controls_navigate_without_starting_hardware() {
     assert_eq!(lab.page, Page::Customize);
     assert!(lab.session.is_none());
 }
+
+#[test]
+fn individual_report_summary_shows_rates_and_excludes_mismatched_comparisons() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut lab = Lab::default();
+    let chosen = std::array::from_fn(|i| i == 8);
+    let passes = [30., 35., 34.].map(|v| chosen.map(|on| on.then_some(v)));
+    let run = Run::new(
+        "Example".into(),
+        "CPU".into(),
+        "GPU".into(),
+        32,
+        Preset::Ultra,
+        chosen,
+        passes.to_vec(),
+    );
+    let mut other = run.clone();
+    other.preset = Preset::Hd;
+    assert!(!comparable(&other, &run));
+    other.preset = run.preset;
+    other.passes.truncate(1);
+    assert!(!comparable(&other, &run));
+    lab.show_run(run);
+    for w in [590., 1130.] {
+        let _ = ctx.run_ui(frame(w), |ui| lab.draw(ui));
+        let output = ctx.run_ui(frame(w), |ui| lab.draw(ui));
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        for label in [
+            "Median",
+            "Slowest",
+            "Fastest",
+            "Consistency",
+            "34.00 FPS",
+            "85.7%",
+        ] {
+            assert!(
+                nodes
+                    .iter()
+                    .any(|(_, n)| n.label() == Some(label) || n.value() == Some(label)),
+                "missing {label}"
+            );
+        }
+    }
+}

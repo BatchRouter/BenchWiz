@@ -330,31 +330,67 @@ impl Lab {
         );
         ui.add_space(10.);
         card(ui).show(ui, |ui| {
-            ui.columns(5, |cols| {
-                for (idx, ui) in cols.iter_mut().enumerate() {
-                    let (label, value, color) = if idx == 0 {
-                        ("System", run.score(), p.accent)
+            let mut metrics = Vec::new();
+            if let Some(score) = run.score() {
+                metrics.push(("System", score.to_string(), p.accent));
+            }
+            for g in ORDER {
+                if let Some(score) = run.group(g) {
+                    metrics.push((GROUPS[g], score.to_string(), tint(ui, g)));
+                }
+            }
+            if metrics.is_empty() {
+                let complete = run.values.iter().flatten().count();
+                let count = run.selected.iter().filter(|v| **v).count();
+                if count == 1
+                    && let Some(i) = run.selected.iter().position(|v| *v)
+                    && let Some(median) = run.values[i]
+                {
+                    let format_rate = |v: f64| format!("{v:.2} {}", UNITS[i]);
+                    metrics.push(("Measured rate", format_rate(median), p.accent));
+                    if let Some(consistency) = run.consistency(i) {
+                        let samples = run.passes.iter().filter_map(|pass| pass[i]);
+                        metrics[0].0 = "Median";
+                        metrics.push((
+                            "Slowest",
+                            format_rate(samples.clone().fold(f64::INFINITY, f64::min)),
+                            p.text,
+                        ));
+                        metrics.push(("Fastest", format_rate(samples.fold(0., f64::max)), p.text));
+                        metrics.push(("Consistency", format!("{consistency:.1}%"), p.accent));
                     } else {
-                        let g = ORDER[idx - 1];
-                        (GROUPS[g], run.group(g), tint(ui, g))
-                    };
+                        metrics.push(("Reference", format_rate(BASE[i]), p.text));
+                        metrics.push((
+                            "Relative speed",
+                            format!("{:.2}×", median / BASE[i]),
+                            p.accent,
+                        ));
+                    }
+                } else {
+                    metrics.push(("Tests completed", format!("{complete} / {count}"), p.accent));
+                    metrics.push(("Passes", run.passes.len().to_string(), p.text));
+                    metrics.push(("GPU preset", run.preset.label().to_owned(), p.text));
+                }
+            }
+            ui.columns(metrics.len(), |cols| {
+                for (ui, (label, value, color)) in cols.iter_mut().zip(metrics) {
                     ui.colored_label(p.muted, label);
+                    let size = (ui.available_width() / (value.chars().count() as f32 * 0.62))
+                        .clamp(13., 30.);
                     ui.label(
-                        fonts::weight(
-                            ui.ctx(),
-                            value.map_or_else(|| "—".into(), |v| v.to_string()),
-                            fonts::BRAND,
-                        )
-                        .size(if ui.available_width() > 120. {
-                            30.
-                        } else {
-                            21.
-                        })
-                        .color(color),
+                        fonts::weight(ui.ctx(), value, fonts::BRAND)
+                            .size(size)
+                            .color(color),
                     );
                 }
             });
         });
+        if run.score().is_none() {
+            ui.colored_label(
+                p.muted,
+                "Complete all ten tests in every pass for a ranked system score.",
+            );
+        }
         ui.add_space(8.);
         ui.horizontal_wrapped(|ui| {
             ui.label("Compare with");
