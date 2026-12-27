@@ -78,16 +78,11 @@
           <a class="button" href="#usage">See commands</a>
         </div>
       </div>
-      <figure class="terminal" aria-label="Excerpt of a real BenchWiz write and read timing report">
-        <figcaption>16 MiB temporary-file I/O · report excerpt</figcaption>
-        <pre tabindex="0"><code><span class="prompt">$</span> bwiz io --size-mib 16 --repeat 3
-3 samples per benchmark, 2 warmup rounds
-
-Sequential write + sync
-  824.78 MiB/s at the median
-
-Sequential read (after write)
-  4099.94 MiB/s at the median</code></pre>
+      <figure class="app-preview">
+        <a href="assets/app-preview.png" aria-label="View the full BenchWiz desktop screenshot">
+          <img src="assets/app-preview.png" width="1130" height="780" alt="BenchWiz start page with a full system benchmark and separate CPU, GPU, memory and storage tests" style="display:block;max-width:100%;height:auto" fetchpriority="high">
+        </a>
+        <figcaption>The start page, before the first run. <a href="assets/app-preview.png">View full size</a></figcaption>
       </figure>
     </div>
   </section>
@@ -98,6 +93,17 @@ Sequential read (after write)
       <p>Open Tools for command timing, comparisons and file I/O. Set warmups and trials, review the sample chart and throughput, or export the raw timings as JSON.</p>
       <p>Use <code>bwiz --help</code> from your terminal to see all commands. Older scripts can keep using <code>benchwiz</code>.</p>
       <div class="example-grid">
+        <figure class="terminal" aria-label="Excerpt of a real BenchWiz write and read timing report">
+        <figcaption>16 MiB temporary-file I/O · report excerpt</figcaption>
+        <pre tabindex="0"><code><span class="prompt">$</span> bwiz io --size-mib 16 --repeat 3
+3 samples per benchmark, 2 warmup rounds
+
+Sequential write + sync
+  824.78 MiB/s at the median
+
+Sequential read (after write)
+  4099.94 MiB/s at the median</code></pre>
+      </figure>
         <article class="example">
           <h3>Time a command</h3>
           <p>Run two warmups and record ten samples. BenchWiz reports the median and spread.</p>
