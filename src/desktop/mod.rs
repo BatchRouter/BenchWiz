@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Frame, Id, Key, Margin, Modifiers, Ui};
 use wiz_base::save;
-use wiz_ui::{Button, Header, Icon, Product, fonts};
+use wiz_ui::{Button, Header, Icon, Product, card, fonts};
 
 use crate::progress::Progress;
 use crate::{AppResult, Mode, Report, Sampling, command, file_io};
@@ -305,7 +305,7 @@ impl Desktop {
         let editable = self.comparison.len() > 2;
         for (index, draft) in self.comparison.iter_mut().enumerate() {
             ui.push_id(draft.id, |ui| {
-                card(ui).show(ui, |ui| {
+                card(ui, None, |ui| {
                     ui.horizontal(|ui| {
                         label(
                             ui,
@@ -702,15 +702,6 @@ fn heading(ui: &mut Ui, text: &str, size: f32) {
 
 fn label(ui: &mut Ui, text: impl Into<String>) {
     ui.label(fonts::weight(ui.ctx(), text.into(), fonts::LABEL));
-}
-
-fn card(ui: &Ui) -> Frame {
-    let palette = wiz_ui::palette(ui.ctx());
-    Frame::new()
-        .fill(palette.panel)
-        .stroke(egui::Stroke::new(1.0_f32, palette.line))
-        .corner_radius(8)
-        .inner_margin(14)
 }
 
 #[cfg(test)]

@@ -232,8 +232,7 @@ impl Lab {
         });
         if self.board.runs.is_empty() {
             let p = wiz_ui::palette(ui.ctx());
-            card(ui).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            card(ui, None, |ui| {
                 ui.horizontal(|ui| {
                     wiz_ui::icons::show(ui, Icon::Recent, 22., p.muted);
                     ui.add_space(4.);
@@ -281,8 +280,7 @@ impl Lab {
         ui.colored_label(p.muted,"Select all ten tests to earn a system score. Each complete component gets its own score.");
         ui.add_space(11.);
         for g in ORDER {
-            card(ui).show(ui, |ui| {
-                ui.set_width(ui.available_width());
+            card(ui, None, |ui| {
                 ui.horizontal(|ui| {
                     let mut group = TESTS[g].iter().all(|i| self.selected[*i]);
                     if wiz_ui::checkbox(ui, &mut group, GROUPS[g]).changed() {

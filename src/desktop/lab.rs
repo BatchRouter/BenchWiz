@@ -4,7 +4,6 @@ mod scores;
 use super::{
     EXPORT, PRODUCT, START,
     board::{BASE, Board, Preset, Run, UNITS},
-    card,
     gpu::Gpu,
     heading,
     session::{self, GROUPS, ORDER, Session, System, TESTS},
@@ -13,7 +12,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, Frame, Key, Layout, Modifiers, Rect, RichText, Stroke, Ui, pos2,
     vec2,
 };
-use wiz_ui::{Button, Header, Icon, fonts};
+use wiz_ui::{Button, Dialog, Dropdown, Empty, Header, Icon, Notice, card, fonts};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Page {
@@ -268,12 +267,14 @@ impl Lab {
                     return;
                 }
                 if let Some((error, msg)) = self.notice.clone() {
-                    ui.horizontal(|ui| {
-                        if ui.add(Button::icon(Icon::Close, "Dismiss")).clicked() {
-                            self.notice = None;
-                        }
-                        ui.colored_label(if error { p.danger } else { p.muted }, msg);
-                    });
+                    let notice = if error {
+                        Notice::error(&msg)
+                    } else {
+                        Notice::info(&msg)
+                    };
+                    if notice.dismissible().show(ui).is_some() {
+                        self.notice = None;
+                    }
                     ui.add_space(6.);
                 }
                 egui::ScrollArea::vertical()
