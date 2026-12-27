@@ -2,9 +2,24 @@
 <h1 align="center">BenchWiz</h1>
 <p align="center">Benchmark CPU, GPU, memory and storage, compare scores, or time commands and file I/O.</p>
 
-Run ten hardware tests with live 3D scenes at 1080p, 1440p or 4K. Repeat a selection up to five times, compare medians and check consistency. [Hardware guide and scoring](HARDWARE.md).
+The stable desktop app includes ten hardware tests with live 3D scenes at 1080p, 1440p or 4K. The **0.5 preview** adds 4K Extreme and 17 advanced tests. Fly through the same city on DirectX 12 and Vulkan, try hardware ray tracing and mesh shaders, or measure GPU memory, AI, video, storage and CPU workloads.
 
-## Install
+Build this preview with `cargo build --locked --release --bins` and open `target/release/benchwiz-desktop`. Choose **Run all 27** for a combined score or **Advanced** to run individual tests. Full coverage requires compatible NVIDIA hardware on Windows x64 and FFmpeg. [Hardware guide and scoring](HARDWARE.md).
+
+<details>
+<summary>Find a 0.5.0 preview archive in a CI build</summary>
+
+Open a successful [build](https://github.com/BatchRouter/BenchWiz/actions/workflows/build.yml) for this revision and download its artifacts while they are available. After extracting the artifact, create an empty folder named `preview`. Run the matching command from the archive folder to unpack the binaries there. On macOS these archives contain the terminal tools only.
+
+| System | x64 | ARM64 |
+| --- | --- | --- |
+| Windows | `tar -xf ./benchwiz-0.5.0-x86_64-pc-windows-msvc.zip -C ./preview` | `tar -xf ./benchwiz-0.5.0-aarch64-pc-windows-msvc.zip -C ./preview` |
+| macOS | `tar -xf ./benchwiz-0.5.0-x86_64-apple-darwin.tar.gz -C ./preview` | `tar -xf ./benchwiz-0.5.0-aarch64-apple-darwin.tar.gz -C ./preview` |
+| Linux | `tar -xf ./benchwiz-0.5.0-x86_64-unknown-linux-gnu.tar.gz -C ./preview` | `tar -xf ./benchwiz-0.5.0-aarch64-unknown-linux-gnu.tar.gz -C ./preview` |
+
+</details>
+
+## Install the stable release
 
 **[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 

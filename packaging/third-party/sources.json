@@ -1,0 +1,25 @@
+{
+  "gfx-rs/rspirv": [
+    {
+      "files": {
+        "LICENSE": "rspirv-license.txt"
+      },
+      "revisions": [
+        "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4"
+      ]
+    }
+  ],
+  "zakarumych/gpu-descriptor": [
+    {
+      "files": {
+        "COPYING": "gpu-descriptor-copying.txt",
+        "license/APACHE": "gpu-descriptor-apache.txt",
+        "license/MIT": "gpu-descriptor-mit.txt"
+      },
+      "revisions": [
+        "bb28b4e55b742e0ea3e7a0968e7ee6287ba0e06a",
+        "9f2fb9546591322e7b77ee1e79385e01effd85e4"
+      ]
+    }
+  ]
+}

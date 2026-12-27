@@ -72,6 +72,69 @@ fn ranking_uses_only_complete_runs_and_preserves_indices() {
 }
 
 #[test]
+fn extreme_and_standard_4k_keep_separate_rankings_after_upgrade() {
+    let dir = tempdir().unwrap();
+    let old = dir.path().join(LEGACY_HISTORY);
+    let path = dir.path().join(HISTORY);
+    let mut standard = reference();
+    standard.preset = Preset::Ultra;
+    let mut extreme = standard.clone();
+    extreme.preset = Preset::Extreme;
+    assert_eq!(standard.preset.resolution(), extreme.preset.resolution());
+    assert_eq!(standard.preset.seconds(), 8);
+    assert_eq!(extreme.preset.seconds(), 20);
+    let legacy = serde_json::json!({"suite": Suite::V2, "runs": [standard]}).to_string();
+    fs::write(&old, &legacy).unwrap();
+    let mut board = Board::load_from(&path).unwrap();
+    assert_eq!(board.runs, [standard.clone()]);
+    assert!(!path.exists());
+    assert!(board.add(standard.clone()).is_err());
+    assert!(!path.exists());
+    board.add(extreme.clone()).unwrap();
+    let mut loaded = Board::load_from(&path).unwrap();
+    assert_eq!(loaded.runs, [extreme, standard.clone()]);
+    assert_eq!(loaded.ranking(Preset::Extreme, 1), [0]);
+    assert_eq!(loaded.ranking(Preset::Ultra, 1), [1]);
+    assert_eq!(loaded.runs[1].score(), Some(1000));
+    loaded.remove(1).unwrap();
+    assert_eq!(Board::load_from(&path).unwrap().runs.len(), 1);
+    assert_eq!(fs::read_to_string(&old).unwrap(), legacy);
+    assert!(standard.export(&old).is_err());
+    fs::write(&path, "broken").unwrap();
+    assert!(Board::load_from(&path).is_err());
+}
+
+#[test]
+fn extreme_shares_require_the_new_suite_and_legacy_shares_still_round_trip() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(HISTORY);
+    let share = dir.path().join("share.json");
+    let mut board = Board::load_from(&path).unwrap();
+    for (preset, version, wrong) in [
+        (Preset::Ultra, Suite::V2, Suite::V3),
+        (Preset::Extreme, Suite::V3, Suite::V2),
+    ] {
+        let mut run = reference();
+        run.preset = preset;
+        run.export(&share).unwrap();
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(&share).unwrap()).unwrap();
+        assert_eq!(data["suite"], serde_json::json!(version));
+        data["suite"] = serde_json::json!(wrong);
+        fs::write(&share, data.to_string()).unwrap();
+        assert!(board.import(&share).is_err());
+        run.export(&share).unwrap();
+        board.import(&share).unwrap();
+        assert!(board.runs[0].imported);
+        assert_eq!(board.runs[0].preset, preset);
+    }
+    let bad = serde_json::json!({"suite": Suite::V2, "runs": board.runs});
+    let other = tempdir().unwrap();
+    fs::write(other.path().join(LEGACY_HISTORY), bad.to_string()).unwrap();
+    assert!(Board::load_from(&other.path().join(HISTORY)).is_err());
+}
+
+#[test]
 fn medians_and_stability_require_every_pass() {
     let mut run = reference();
     assert_eq!(run.consistency(0), None);
@@ -188,6 +251,43 @@ fn bad_shares_do_not_change_history() {
         assert!(board.import(&share).is_err());
     }
     assert_eq!(board.runs.len(), 1);
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
+fn exports_cannot_replace_either_suite_history_or_locks() {
+    let dir = tempdir().unwrap();
+    let run = reference();
+    for file in [
+        "history-v1.json",
+        "history-v2-debug.json",
+        "HISTORY-V3.JSON",
+        "advanced-v1.json",
+        "ADVANCED-V1-DEBUG.JSON",
+        "advanced.lock",
+        LOCK,
+        SESSION,
+    ] {
+        let path = dir.path().join(file);
+        fs::write(&path, "original").unwrap();
+        assert!(run.export(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+    }
+    for alias in ["advanced.lock. ", "hardware.lock:stream", "history.lock."] {
+        assert!(check_export_path(&dir.path().join(alias)).is_err());
+    }
+}
+
+#[test]
+fn oversized_serialized_data_cannot_replace_readable_history() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(HISTORY);
+    let mut board = Board::load_from(&path).unwrap();
+    board.add(reference()).unwrap();
+    let original = fs::read(&path).unwrap();
+    let limit = original.len() as u64;
+    board.runs.push(reference());
+    assert!(save(&path, &board, limit).is_err());
     assert_eq!(fs::read(&path).unwrap(), original);
 }
 
