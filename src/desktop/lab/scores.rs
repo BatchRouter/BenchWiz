@@ -1,7 +1,7 @@
 use super::*;
 use eframe::egui::{Sense, WidgetInfo, WidgetType};
 
-fn date(at: u64) -> String {
+pub(super) fn date(at: u64) -> String {
     let Ok(t) = time::OffsetDateTime::from_unix_timestamp(at as i64) else {
         return "Unknown date".into();
     };
@@ -62,6 +62,7 @@ impl Lab {
             Ok(()) => {
                 self.page = Page::History;
                 self.local_only = false;
+                self.reset_filter();
                 (
                     false,
                     "Run imported. The score was recalculated from unverified measurements.".into(),
@@ -109,12 +110,7 @@ impl Lab {
                 Align2::LEFT_CENTER,
                 format!("#{rank}"),
                 fonts::font(ui.ctx(), 18., fonts::BRAND),
-                match rank {
-                    1 if !p.light => Color32::from_rgb(255, 209, 94),
-                    2 if !p.light => Color32::from_rgb(202, 220, 241),
-                    3 if !p.light => Color32::from_rgb(238, 162, 117),
-                    _ => p.muted,
-                },
+                if rank == 1 { p.accent } else { p.muted },
             );
             x += 65.;
         }
@@ -187,15 +183,19 @@ impl Lab {
                 .clicked()
             {
                 self.reload();
+                self.reload_advanced();
             }
             if ui
-                .add(Button::secondary(Icon::Open, "Import run"))
+                .add(Button::secondary(Icon::Open, "Import standard"))
                 .clicked()
             {
                 self.import();
             }
         });
         ui.add_space(4.);
+        if self.suite_filter(ui, ranked) {
+            return;
+        }
         ui.colored_label(p.muted,if ranked {
             "Complete system runs, ranked by score. Import a friend’s JSON to compare offline. Imported measurements are unverified."
         } else {
@@ -221,7 +221,7 @@ impl Lab {
                 (Icon::Recent, "No matching runs")
             };
             if Empty::new(icon, title, "")
-                .main_button("Run full test")
+                .main_button("Standard 10")
                 .show(ui)
                 .is_some_and(|button| button.clicked())
             {
@@ -396,7 +396,7 @@ impl Lab {
             let width = (ui.available_width() - 5.).min(520.);
             if ui
                 .add(Dropdown::new("Compare with", &mut chosen, &options).width(width))
-                .on_hover_text("Same tests, GPU resolution and pass count")
+                .on_hover_text("Same tests, GPU preset and pass count")
                 .changed()
             {
                 self.compare = chosen.map(|i| self.board.runs[i].clone());
@@ -499,7 +499,7 @@ impl Lab {
                     );
                 }
                 resp.on_hover_ui(|ui| {
-                    ui.label(session::description(i));
+                    ui.label(session::description(i, run.preset));
                     ui.label(format!("Reference  {} {}", BASE[i], UNITS[i]));
                     if repeated {
                         for (n, pass) in run.passes.iter().enumerate() {
@@ -543,9 +543,9 @@ impl Lab {
                 });
             });
         }
-        ui.colored_label(p.muted,"Higher is better. A system score needs all ten tests. Compare runs at the same resolution.");
+        ui.colored_label(p.muted,"Higher is better. A system score needs all ten tests. Compare runs with the same GPU preset and pass count.");
         ui.collapsing("How scores work",|ui| {
-            ui.label("BenchWiz v2 divides each median rate by its reference, marked at the center of the bar. It takes the geometric mean within each component, then the geometric mean of those four ratios × 1,000. Each component has equal weight. The references define a fixed scale.");
+            ui.label("BenchWiz divides each median rate by its reference, marked at the center of the bar. It takes the geometric mean within each component, then the geometric mean of those four ratios × 1,000. Each component has equal weight. The references define a fixed scale.");
             for (i,v) in BASE.iter().enumerate() { ui.label(format!("{}   ·   {v} {}",session::name(i),UNITS[i])); }
         });
     }

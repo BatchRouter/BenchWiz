@@ -16,20 +16,29 @@ pub const BASE: [f64; 10] = [4000., 32000., 1400., 16., 7., 1000., 2000., 60., 6
 const GROUPS: [std::ops::Range<usize>; 4] = [0..3, 3..5, 5..7, 7..10];
 const MAX_RUNS: usize = 1000;
 const MAX_HISTORY_BYTES: u64 = 4 * 1024 * 1024;
-const HISTORY: &str = if cfg!(debug_assertions) {
+const MAX_SHARE_BYTES: u64 = 16 * 1024;
+const LEGACY_HISTORY: &str = if cfg!(debug_assertions) {
     "history-v2-debug.json"
 } else {
     "history-v2.json"
+};
+const HISTORY: &str = if cfg!(debug_assertions) {
+    "history-v3-debug.json"
+} else {
+    "history-v3.json"
 };
 const LOCK: &str = "history.lock";
 const SESSION: &str = "hardware.lock";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 enum Suite {
-    #[default]
     #[cfg_attr(debug_assertions, serde(rename = "benchwiz-hardware-v2-debug"))]
     #[cfg_attr(not(debug_assertions), serde(rename = "benchwiz-hardware-v2"))]
     V2,
+    #[default]
+    #[cfg_attr(debug_assertions, serde(rename = "benchwiz-hardware-v3-debug"))]
+    #[cfg_attr(not(debug_assertions), serde(rename = "benchwiz-hardware-v3"))]
+    V3,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,16 +50,18 @@ pub enum Preset {
     Qhd,
     #[serde(rename = "4K")]
     Ultra,
+    Extreme,
 }
 
 impl Preset {
-    pub const ALL: [Self; 3] = [Self::Hd, Self::Qhd, Self::Ultra];
+    pub const ALL: [Self; 4] = [Self::Hd, Self::Qhd, Self::Ultra, Self::Extreme];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Hd => "1080p",
             Self::Qhd => "1440p",
             Self::Ultra => "4K",
+            Self::Extreme => "Extreme",
         }
     }
 
@@ -58,7 +69,22 @@ impl Preset {
         match self {
             Self::Hd => [1920, 1080],
             Self::Qhd => [2560, 1440],
-            Self::Ultra => [3840, 2160],
+            Self::Ultra | Self::Extreme => [3840, 2160],
+        }
+    }
+
+    pub fn seconds(self) -> u32 {
+        match self {
+            Self::Extreme => 20,
+            _ => 8,
+        }
+    }
+
+    // Keep shares of the original three workloads readable in BenchWiz 0.4.0.
+    fn suite(self) -> Suite {
+        match self {
+            Self::Extreme => Suite::V3,
+            _ => Suite::V2,
         }
     }
 }
@@ -141,7 +167,7 @@ impl Run {
         run
     }
 
-    fn summarize(&mut self) {
+    pub(super) fn summarize(&mut self) {
         self.values = std::array::from_fn(|i| {
             if !self.selected[i] || !matches!(self.passes.len(), 1 | 3 | 5) {
                 return None;
@@ -170,7 +196,7 @@ impl Run {
         Some(100. * (worst / best))
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(super) fn validate(&self) -> Result<(), String> {
         if !valid_label(&self.name, 48) {
             return Err("Use a profile name with 1–48 printable characters.".into());
         }
@@ -224,6 +250,9 @@ impl Run {
     }
 
     pub fn score(&self) -> Option<u32> {
+        if self.passes.iter().flatten().any(Option::is_none) {
+            return None;
+        }
         let mut product = 1.;
         for index in 0..GROUPS.len() {
             product *= self.ratio(index)?;
@@ -233,28 +262,12 @@ impl Run {
 
     pub fn export(&self, path: &Path) -> Result<(), String> {
         self.validate()?;
-        if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| {
-                name.eq_ignore_ascii_case("history-v1.json")
-                    || name.eq_ignore_ascii_case("history-v1-debug.json")
-                    || name.eq_ignore_ascii_case("history-v2.json")
-                    || name.eq_ignore_ascii_case("history-v2-debug.json")
-                    || name.eq_ignore_ascii_case(LOCK)
-                    || name.eq_ignore_ascii_case(SESSION)
-            })
-        {
-            return Err(
-                "This filename is reserved for history. Choose another, such as result.json."
-                    .into(),
-            );
-        }
+        check_export_path(path)?;
         let share = Share {
-            suite: Suite::V2,
+            suite: self.preset.suite(),
             run: self.clone(),
         };
-        save(path, &share)
+        save(path, &share, MAX_SHARE_BYTES)
     }
 }
 
@@ -297,12 +310,32 @@ impl Board {
         Self::load_from(&history_path()?)
     }
 
-    fn load_from(path: &Path) -> Result<Self, String> {
-        let mut board: Self = match File::open(path) {
+    fn read_history(path: &Path, expected: Suite) -> Result<Option<Self>, String> {
+        let board: Self = match File::open(path) {
             Ok(file) => read(file, path, MAX_HISTORY_BYTES)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(format!("Cannot open {}. {error}", path.display())),
         };
+        if board.suite != expected
+            || (expected == Suite::V2 && board.runs.iter().any(|run| run.preset == Preset::Extreme))
+        {
+            return Err(format!(
+                "Incompatible benchmark history in {}.",
+                path.display()
+            ));
+        }
+        Ok(Some(board))
+    }
+
+    fn load_from(path: &Path) -> Result<Self, String> {
+        // Defer migration to the first successful, locked save. Leave the v2
+        // file intact for older releases and never mask a corrupt v3 history.
+        let mut board = match Self::read_history(path, Suite::V3)? {
+            Some(board) => board,
+            None => Self::read_history(&path.with_file_name(LEGACY_HISTORY), Suite::V2)?
+                .unwrap_or_default(),
+        };
+        board.suite = Suite::V3;
         if board.runs.len() > MAX_RUNS {
             return Err("History exceeds the 1,000-run limit.".into());
         }
@@ -358,7 +391,10 @@ impl Board {
     pub fn import(&mut self, path: &Path) -> Result<(), String> {
         let file =
             File::open(path).map_err(|error| format!("Cannot open {}. {error}", path.display()))?;
-        let Share { mut run, .. } = read(file, path, 16 * 1024)?;
+        let Share { suite, mut run } = read(file, path, MAX_SHARE_BYTES)?;
+        if suite != run.preset.suite() {
+            return Err("The result's benchmark version does not match its GPU preset.".into());
+        }
         // A sender can edit any JSON field. Never trust a claim of local origin.
         run.imported = true;
         self.add(run)
@@ -400,13 +436,13 @@ impl Board {
             return Err("Another BenchWiz window changed history. Reload it and retry.".into());
         }
         change(&mut current.runs)?;
-        save(&path, &current)?;
+        save(&path, &current, MAX_HISTORY_BYTES)?;
         *self = current;
         Ok(())
     }
 }
 
-fn history_path() -> Result<PathBuf, String> {
+pub(super) fn history_path() -> Result<PathBuf, String> {
     #[cfg(windows)]
     let root = env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -422,7 +458,11 @@ fn history_path() -> Result<PathBuf, String> {
     Ok(root.join("BenchWiz").join(HISTORY))
 }
 
-fn read<T: serde::de::DeserializeOwned>(file: File, path: &Path, limit: u64) -> Result<T, String> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(
+    file: File,
+    path: &Path,
+    limit: u64,
+) -> Result<T, String> {
     if !file
         .metadata()
         .map_err(|error| error.to_string())?
@@ -442,17 +482,48 @@ fn read<T: serde::de::DeserializeOwned>(file: File, path: &Path, limit: u64) -> 
         ));
     }
     serde_json::from_slice(&bytes)
-        .map_err(|error| format!("Invalid BenchWiz v2 file {}. {error}", path.display()))
+        .map_err(|error| format!("Invalid BenchWiz file {}. {error}", path.display()))
 }
 
-fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {
+pub(super) fn check_export_path(path: &Path) -> Result<(), String> {
+    let reserved = |path: &Path| {
+        let Some(name) = path.file_name() else {
+            return true;
+        };
+        // Windows also accepts trailing dots/spaces and named data streams.
+        let name = name.to_string_lossy();
+        let name = name
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['.', ' '])
+            .to_ascii_lowercase();
+        name.starts_with("history-v") || name.starts_with("advanced-v") || name.ends_with(".lock")
+    };
+    if reserved(path) || path.canonicalize().is_ok_and(|target| reserved(&target)) {
+        return Err(
+            "This filename is reserved for history. Choose another, such as result.json.".into(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn save(path: &Path, value: &impl Serialize, limit: u64) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let write = || -> io::Result<()> {
         let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        // JSON escaping can expand error and adapter labels. Never replace
+        // readable history with a file that exceeds its own reader's limit.
         let bytes = serde_json::to_vec_pretty(value)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::Error::other(format!(
+                "The result exceeds the {} KiB limit.",
+                limit / 1024
+            )));
+        }
         staged.write_all(&bytes)?;
         staged.as_file().sync_all()?;
         staged.persist(path)?;

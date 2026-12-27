@@ -1,0 +1,66 @@
+.version 7.0
+.target sm_80
+.address_size 64
+
+// Each warp maintains four independent 16 x 8 result tiles. Host-supplied
+// packed FP16 operands keep every multiply dense and exactly checkable in FP32.
+.visible .entry multiply(
+    .param .u64 output,
+    .param .u32 rounds,
+    .param .b32 a0, .param .b32 a1,
+    .param .b32 b0, .param .b32 b1
+) {
+    .reg .b32 %a<2>, %b<2>;
+    .reg .f32 %c<16>;
+    .reg .u32 %r<4>;
+    .reg .u64 %p<3>;
+    .reg .pred %more;
+
+    ld.param.u64 %p0, [output];
+    ld.param.u32 %r0, [rounds];
+    ld.param.b32 %a0, [a0];
+    ld.param.b32 %a1, [a1];
+    ld.param.b32 %b0, [b0];
+    ld.param.b32 %b1, [b1];
+
+    mov.f32 %c0, 0f00000000;
+    mov.f32 %c1, 0f00000000;
+    mov.f32 %c2, 0f00000000;
+    mov.f32 %c3, 0f00000000;
+    mov.f32 %c4, 0f00000000;
+    mov.f32 %c5, 0f00000000;
+    mov.f32 %c6, 0f00000000;
+    mov.f32 %c7, 0f00000000;
+    mov.f32 %c8, 0f00000000;
+    mov.f32 %c9, 0f00000000;
+    mov.f32 %c10, 0f00000000;
+    mov.f32 %c11, 0f00000000;
+    mov.f32 %c12, 0f00000000;
+    mov.f32 %c13, 0f00000000;
+    mov.f32 %c14, 0f00000000;
+    mov.f32 %c15, 0f00000000;
+again:
+    mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32
+        {%c0,%c1,%c2,%c3}, {%a0,%a0,%a0,%a0}, {%b0,%b0}, {%c0,%c1,%c2,%c3};
+    mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32
+        {%c4,%c5,%c6,%c7}, {%a0,%a0,%a0,%a0}, {%b1,%b1}, {%c4,%c5,%c6,%c7};
+    mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32
+        {%c8,%c9,%c10,%c11}, {%a1,%a1,%a1,%a1}, {%b0,%b0}, {%c8,%c9,%c10,%c11};
+    mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32
+        {%c12,%c13,%c14,%c15}, {%a1,%a1,%a1,%a1}, {%b1,%b1}, {%c12,%c13,%c14,%c15};
+    sub.u32 %r0, %r0, 1;
+    setp.ne.u32 %more, %r0, 0;
+    @%more bra again;
+
+    mov.u32 %r1, %ctaid.x;
+    mov.u32 %r2, %ntid.x;
+    mov.u32 %r3, %tid.x;
+    mad.lo.u32 %r1, %r1, %r2, %r3;
+    mul.wide.u32 %p1, %r1, 64;
+    add.u64 %p2, %p0, %p1;
+    st.global.v4.f32 [%p2], {%c0,%c1,%c2,%c3};
+    st.global.v4.f32 [%p2+16], {%c4,%c5,%c6,%c7};
+    st.global.v4.f32 [%p2+32], {%c8,%c9,%c10,%c11};
+    st.global.v4.f32 [%p2+48], {%c12,%c13,%c14,%c15};
+    ret;
+}

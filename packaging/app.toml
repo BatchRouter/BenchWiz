@@ -11,7 +11,7 @@ window = "benchwiz-desktop"
 archives = "benchwiz-{version}-{target}"
 summary = "Benchmark CPU, graphics, memory and storage"
 description = """
-BenchWiz runs ten desktop hardware tests with animated 3D graphics,
+BenchWiz offers ten standard and seventeen advanced tests with live 3D scenes,
 repeatable presets and a local leaderboard. It also times commands and measures
 writes and reads of a temporary file, in a window or a terminal."""
 

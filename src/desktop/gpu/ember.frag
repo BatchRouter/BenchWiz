@@ -13,6 +13,11 @@ float terrain(vec2 p) {
     float shore = smoothstep(0.92, 8.5, abs(p.x - channel(p.y)));
     if (shore <= 0.0) return -0.87;
     float rock = fbm(p * 0.33);
+#ifdef EXTREME
+    // Break the smoother ridges into fine basalt strata. Use the same
+    // displacement for intersections, surface normals and shadow rays.
+    rock += 0.045 * (noise(p * vec2(3.2, 1.7) + rock * 2.0) - 0.5);
+#endif
     return shore * (1.1 + 6.4 * rock * rock + 1.55 * noise(p * 0.14)) - 0.87;
 }
 
@@ -27,7 +32,11 @@ float trace(vec3 eye, vec3 ray, float limit, bool reflected) {
         if (p.y > 9.5 || d > limit) break;
         float gap = p.y - terrain(p.xz);
         if (gap <= 0.0) {
+#ifdef EXTREME
+            for (int j = 0; j < 8; ++j) {
+#else
             for (int j = 0; j < 5; ++j) {
+#endif
                 float m = (lo + d) * 0.5;
                 vec3 q = eye + ray * m;
                 if (q.y < terrain(q.xz)) d = m;
@@ -35,12 +44,20 @@ float trace(vec3 eye, vec3 ray, float limit, bool reflected) {
             }
             return d;
         }
+#ifdef EXTREME
+        if (d >= limit) break;
+#endif
         lo = d;
         // Primary rays share horizontal sample positions at each elevation.
         // Using the height gap here would skip different peaks from row to
         // row and cut sky-colored holes into distant silhouettes.
         float stepSize = 0.062 / horizontal + 0.039 * d;
         d += reflected ? max(stepSize, gap * 0.26) : stepSize;
+#ifdef EXTREME
+        // Check the water-plane intersection itself before declaring open
+        // water. Skipping the last partial step leaves sawteeth in the foam.
+        d = min(d, limit);
+#endif
     }
     return limit;
 }
@@ -76,6 +93,18 @@ vec3 cliff(vec3 p, vec3 ray, float dist) {
         stepSize *= 1.68;
     }
     vec3 c = vec3(0.028, 0.017, 0.060) * (0.37 + basalt + 0.45*n.y);
+#ifdef EXTREME
+    // Estimate how much of the sky the rock face can see from a series
+    // of points along its normal. Darken crevices without dimming the lava.
+    float occlusion = 0.0;
+    float reach = 0.055;
+    for (int i = 0; i < 6; ++i) {
+        vec3 probe = p + n * reach;
+        occlusion += clamp(1.0 - (probe.y - terrain(probe.xz)) / reach, 0.0, 1.0);
+        reach *= 1.94;
+    }
+    c *= 1.0 - 0.12 * occlusion;
+#endif
     c += amber * (0.16 + basalt * 0.77) * light * (0.18 + 0.82 * shadow);
     c += vec3(0.084,0.048,0.11) * pow(1.0 - clamp(dot(-ray,n), 0.0, 1.0), 4.0);
     float cracks = abs(noise(p.xz * 2.7 + basalt) - 0.5);
@@ -103,14 +132,24 @@ vec3 ocean(vec3 p, vec3 ray, float dist) {
     float glint = pow(max(dot(r, sun), 0.0), 480.0);
     if (d >= 35.0) reflected += amber * glint * 2.7;
     vec3 sea = mix(vec3(0.008,0.026,0.048), reflected, 0.32 + 0.64 * fresnel);
+#ifdef EXTREME
+    // A refracted view into the shallows and foam following the contour.
+    vec3 through = refract(ray, n, 0.75);
+    float floorHeight = terrain(p.xz + through.xz * 0.24);
+    float shallow = smoothstep(-0.74, 0.0, floorHeight);
+    float foam = fbm(p.xz * 7.0 + n.xz * 5.0 - t * 0.43);
+    sea += vec3(0.10, 0.36, 0.39) * shallow * (1.0 - fresnel);
+    float wash = smoothstep(0.78, 1.46, shallow + foam - 0.22);
+    sea += vec3(0.72, 0.47, 0.34) * wash * (0.25 + 0.75 * foam);
+#endif
     return mix(sea, mist(ray), 1.0 - exp(-dist * 0.037));
 }
 
-void main() {
+vec3 strait(vec2 pixel) {
     float z = 3.1 * t;
     vec3 eye = vec3(channel(z) * 0.74, 1.35 + 0.32 * sin(1.36*t), z);
     vec3 forward = vec3((channel(z+5.0) - eye.x) * 0.105, -0.065, 1.0);
-    vec2 uv = spin(0.064 * sin(z * 0.28)) * screen;
+    vec2 uv = spin(0.064 * sin(z * 0.28)) * pixel;
     vec3 ray = camera(forward) * normalize(vec3(uv, 1.61));
     float water = ray.y < 0.0 ? -eye.y / ray.y : 80.0;
     float limit = min(water, 65.0);
@@ -121,5 +160,17 @@ void main() {
     else c = sky(ray);
     float halo = exp(-12.0 * length(ray - sun));
     c += amber * (0.14 * halo + 0.034 * exp(-65.0 * abs(ray.y - sun.y)));
+    return c;
+}
+
+void main() {
+#ifdef EXTREME
+    // Vertical screen coordinates span two units at 2160p. Resolve the
+    // two diagonal quarter-pixel samples in linear light before tonemapping.
+    vec2 offset = vec2(0.25, -0.25) / 1080.0;
+    vec3 c = 0.5 * (strait(screen - offset) + strait(screen + offset));
+#else
+    vec3 c = strait(screen);
+#endif
     color = vec4(finishColor(c, screen), 1);
 }
