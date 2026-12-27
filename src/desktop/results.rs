@@ -1,24 +1,26 @@
 use eframe::egui::{self, Align2, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::report::{Benchmark, Report, display_time};
-use wiz_ui::Icon;
+use wiz_ui::{Empty, Icon, card};
 
-use super::{card, heading};
+use super::heading;
 
 pub fn show(ui: &mut Ui, report: Option<&Report>, running: bool) {
     heading(ui, "Results", 24.0);
     let palette = wiz_ui::palette(ui.ctx());
     let Some(report) = report else {
         ui.add_space(12.0);
-        card(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
-                wiz_ui::icons::paint(ui.painter(), rect, Icon::Table, palette.muted, palette.accent);
-                ui.label(if running { "Waiting for samples" } else { "No results yet" });
-            });
-            ui.label(egui::RichText::new("Completed benchmarks show timing distributions, summary statistics and raw sample export.").color(palette.muted));
-        });
+        let title = if running {
+            "Waiting for samples"
+        } else {
+            "No results yet"
+        };
+        let _ = Empty::new(
+            Icon::Table,
+            title,
+            "Completed benchmarks show timing distributions, summary statistics and raw sample export.",
+        )
+        .show(ui);
         return;
     };
 
@@ -35,9 +37,7 @@ pub fn show(ui: &mut Ui, report: Option<&Report>, running: bool) {
         .color(palette.muted),
     );
     ui.add_space(8.0);
-    card(ui).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        heading(ui, "Elapsed time distribution", 17.0);
+    card(ui, Some("Elapsed time distribution"), |ui| {
         ui.label(
             egui::RichText::new(
                 "Dots show trials. Vertical marks show medians. Shorter is faster.",
@@ -59,8 +59,7 @@ pub fn show(ui: &mut Ui, report: Option<&Report>, running: bool) {
 
     for (index, bench) in report.benchmarks.iter().enumerate() {
         ui.add_space(4.0);
-        card(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        card(ui, None, |ui| {
             let stats = &bench.statistics;
             ui.label(
                 egui::RichText::new(format!("{}  {}", index + 1, bench.label))

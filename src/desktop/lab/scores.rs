@@ -215,35 +215,18 @@ impl Lab {
             rows.retain(|i| !self.board.runs[*i].imported);
         }
         if rows.is_empty() {
-            card(ui).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.vertical_centered(|ui| {
-                    ui.add_space(32.);
-                    wiz_ui::icons::show(
-                        ui,
-                        if ranked { Icon::Table } else { Icon::Recent },
-                        42.,
-                        p.accent,
-                    );
-                    heading(
-                        ui,
-                        if ranked {
-                            "No full scores for these settings"
-                        } else {
-                            "No matching runs"
-                        },
-                        20.,
-                    );
-                    ui.add_space(8.);
-                    if ui
-                        .add(Button::primary(Icon::Play, "Run full test"))
-                        .clicked()
-                    {
-                        self.start([true; 10]);
-                    }
-                    ui.add_space(32.);
-                });
-            });
+            let (icon, title) = if ranked {
+                (Icon::Table, "No full scores for these settings")
+            } else {
+                (Icon::Recent, "No matching runs")
+            };
+            if Empty::new(icon, title, "")
+                .main_button("Run full test")
+                .show(ui)
+                .is_some_and(|button| button.clicked())
+            {
+                self.start([true; 10]);
+            }
         }
         for (index, i) in rows.into_iter().enumerate() {
             self.run_row(ui, i, ranked.then_some(index + 1));
@@ -292,30 +275,30 @@ impl Lab {
         });
         if self.confirm_remove
             && let Some(i) = saved
+            && let Some(remove) = Dialog::new("Remove this run from history and ranking?", "")
+                .yes("Remove")
+                .no("Keep")
+                .icon(Icon::Trash)
+                .danger()
+                .show(ui.ctx())
         {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Remove this run from history and ranking?");
-                if ui.add(Button::secondary(Icon::Trash, "Remove")).clicked() {
-                    match self.board.remove(i) {
-                        Ok(()) => {
-                            self.page = self.from;
-                            self.notice = Some((false, "Run removed.".into()));
-                        }
-                        Err(e) => self.notice = Some((true, e)),
+            if remove {
+                match self.board.remove(i) {
+                    Ok(()) => {
+                        self.page = self.from;
+                        self.notice = Some((false, "Run removed.".into()));
                     }
-                    self.confirm_remove = false;
+                    Err(e) => self.notice = Some((true, e)),
                 }
-                if ui.add(Button::quiet(Icon::Close, "Keep")).clicked() {
-                    self.confirm_remove = false;
-                }
-            });
+            }
+            self.confirm_remove = false;
         }
         ui.add_space(6.);
-        for error in &self.failures {
-            ui.colored_label(p.danger, error);
+        if !self.failures.is_empty() {
+            let _ = Notice::error(&self.failures.join("\n")).show(ui);
         }
         if run.imported {
-            ui.colored_label(p.warning, "Imported measurements are unverified.");
+            let _ = Notice::warning("Imported measurements are unverified.").show(ui);
         }
         ui.colored_label(
             p.muted,
@@ -329,7 +312,7 @@ impl Lab {
             ),
         );
         ui.add_space(10.);
-        card(ui).show(ui, |ui| {
+        card(ui, None, |ui| {
             let mut metrics = Vec::new();
             if let Some(score) = run.score() {
                 metrics.push(("System", score.to_string(), p.accent));
@@ -394,33 +377,30 @@ impl Lab {
         ui.add_space(8.);
         ui.horizontal_wrapped(|ui| {
             ui.label("Compare with");
-            let selected = self
+            // The captions name the runs; the place in the history is the value.
+            let others: Vec<(Option<usize>, String)> = self
+                .board
+                .runs
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| **r != run && comparable(r, &run))
+                .map(|(i, r)| (Some(i), caption(r)))
+                .collect();
+            let options: Vec<(Option<usize>, &str)> = std::iter::once((None, "No comparison"))
+                .chain(others.iter().map(|(i, text)| (*i, text.as_str())))
+                .collect();
+            let mut chosen = self
                 .compare
                 .as_ref()
-                .map(caption)
-                .unwrap_or_else(|| "No comparison".into());
-            egui::ComboBox::from_id_salt("comparison")
-                .selected_text(selected)
-                .width((ui.available_width() - 5.).min(520.))
-                .truncate()
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.compare, None, "No comparison");
-                    for other in self
-                        .board
-                        .runs
-                        .iter()
-                        .filter(|r| **r != run && comparable(r, &run))
-                    {
-                        if ui
-                            .selectable_label(self.compare.as_ref() == Some(other), caption(other))
-                            .clicked()
-                        {
-                            self.compare = Some(other.clone());
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("Same tests, GPU resolution and pass count");
+                .and_then(|c| self.board.runs.iter().position(|r| r == c));
+            let width = (ui.available_width() - 5.).min(520.);
+            if ui
+                .add(Dropdown::new("Compare with", &mut chosen, &options).width(width))
+                .on_hover_text("Same tests, GPU resolution and pass count")
+                .changed()
+            {
+                self.compare = chosen.map(|i| self.board.runs[i].clone());
+            }
         });
         ui.add_space(6.);
         let wide = ui.available_width() > 720.;
