@@ -98,9 +98,20 @@ fn now() -> u64 {
 fn valid_label(text: &str, limit: usize) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= limit
-        && !text.chars().any(|c| {
-            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
+        && !text.chars().any(wiz_base::terminal::misleading)
+}
+
+/// Earlier versions accepted these direction marks. A history that has them
+/// still loads, without them.
+fn drop_old_marks(text: &mut String) {
+    let kept = text.replace(['\u{61c}', '\u{200e}', '\u{200f}'], "");
+    if kept != *text {
+        *text = if kept.trim().is_empty() {
+            "Unnamed".into()
+        } else {
+            kept
+        };
+    }
 }
 
 impl Run {
@@ -296,6 +307,9 @@ impl Board {
             return Err("History exceeds the 1,000-run limit.".into());
         }
         for run in &mut board.runs {
+            drop_old_marks(&mut run.name);
+            drop_old_marks(&mut run.cpu);
+            drop_old_marks(&mut run.gpu);
             run.validate()?;
             run.summarize();
         }

@@ -678,21 +678,14 @@ impl Job {
 }
 
 fn save_report(path: &Path, report: &Report) -> AppResult<()> {
-    // Write through a link, so the file it points to gets the report and the link stays.
-    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let write = |file: &mut File| {
         let mut output = BufWriter::new(file);
         serde_json::to_writer_pretty(&mut output, report)?;
         writeln!(output)?;
         output.flush()
     };
-    // `create_with` gives a new report the usual permissions, and `replace_with`
-    // keeps those of the report it writes over.
-    if target.symlink_metadata().is_ok() {
-        save::replace_with(&target, write)?;
-    } else {
-        save::create_with(&target, write)?;
-    }
+    // Writes through a link, and keeps the permissions of a report it writes over.
+    save::through_link_with(path, write)?;
     Ok(())
 }
 
