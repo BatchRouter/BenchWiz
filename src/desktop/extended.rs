@@ -3,6 +3,8 @@ mod device;
 mod host;
 mod inference;
 mod media;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) use media::tensor_worker;
 mod optics;
 mod raster;
 mod records;
@@ -249,17 +251,59 @@ impl Drop for Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn selected_tests(filter: &str) -> Result<Vec<Test>, String> {
+        if filter.is_empty() {
+            return Ok(TESTS.to_vec());
+        }
+        let mut selected = Vec::new();
+        for name in filter.split(',').map(str::trim) {
+            let test = TESTS
+                .iter()
+                .copied()
+                .find(|test| format!("{test:?}") == name)
+                .ok_or_else(|| {
+                    format!("Unknown BENCHWIZ_CHECK workload: {name:?}. Choose from {TESTS:?}.")
+                })?;
+            if !selected.contains(&test) {
+                selected.push(test);
+            }
+        }
+        Ok(selected)
+    }
+
+    #[test]
+    fn hardware_filter_requires_known_workloads() {
+        assert_eq!(selected_tests("").unwrap(), TESTS);
+        assert_eq!(
+            selected_tests("DirectX, Vulkan,DirectX").unwrap(),
+            [Test::DirectX, Test::Vulkan]
+        );
+        for invalid in ["DX12", "vulkan", "DirectX,typo", "Vulkan,", " "] {
+            assert!(selected_tests(invalid).is_err(), "{invalid:?}");
+        }
+    }
+
     #[test]
     #[ignore = "explicit real hardware run"]
     fn native_workloads() {
-        let filter = std::env::var("BENCHWIZ_CHECK").unwrap_or_default();
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Some(result) = tensor_worker() {
+            result.unwrap();
+            return;
+        }
+        let filter = std::env::var_os("BENCHWIZ_CHECK").unwrap_or_default();
+        let selected =
+            selected_tests(filter.to_str().expect("Invalid BENCHWIZ_CHECK text")).unwrap();
+        let mut executed = 0;
         let mut failures = Vec::new();
         for &test in TESTS {
-            if !filter.is_empty() && !filter.split(',').any(|s| s == format!("{test:?}")) {
+            if !selected.contains(&test) {
                 continue;
             }
             let m = Meter::default();
             let result = measure(test, &m);
+            executed += 1;
             println!("{test:?}: {result:?}");
             if result.is_err() {
                 failures.push(test);
@@ -275,6 +319,8 @@ mod tests {
                 .unwrap();
             }
         }
+        assert!(executed > 0);
+        assert_eq!(executed, selected.len());
         assert!(failures.is_empty(), "{failures:?}");
     }
     #[test]

@@ -62,6 +62,7 @@ impl Lab {
             Ok(()) => {
                 self.page = Page::History;
                 self.local_only = false;
+                self.reset_filter();
                 (
                     false,
                     "Run imported. The score was recalculated from unverified measurements.".into(),
@@ -109,12 +110,7 @@ impl Lab {
                 Align2::LEFT_CENTER,
                 format!("#{rank}"),
                 fonts::font(ui.ctx(), 18., fonts::BRAND),
-                match rank {
-                    1 if !p.light => Color32::from_rgb(255, 209, 94),
-                    2 if !p.light => Color32::from_rgb(202, 220, 241),
-                    3 if !p.light => Color32::from_rgb(238, 162, 117),
-                    _ => p.muted,
-                },
+                if rank == 1 { p.accent } else { p.muted },
             );
             x += 65.;
         }
@@ -180,10 +176,6 @@ impl Lab {
         let ranked = self.page == Page::Ranking;
         ui.horizontal_wrapped(|ui| {
             heading(ui, if ranked { "Leaderboard" } else { "Run history" }, 26.);
-            if ui.add(Button::quiet(Icon::Scan, "Advanced")).clicked() {
-                self.open_extended_history(ranked);
-                return;
-            }
             ui.add_space(10.);
             wiz_ui::checkbox(ui, &mut self.local_only, "Local only");
             if ui
@@ -191,15 +183,19 @@ impl Lab {
                 .clicked()
             {
                 self.reload();
+                self.reload_advanced();
             }
             if ui
-                .add(Button::secondary(Icon::Open, "Import run"))
+                .add(Button::secondary(Icon::Open, "Import standard"))
                 .clicked()
             {
                 self.import();
             }
         });
         ui.add_space(4.);
+        if self.suite_filter(ui, ranked) {
+            return;
+        }
         ui.colored_label(p.muted,if ranked {
             "Complete system runs, ranked by score. Import a friend’s JSON to compare offline. Imported measurements are unverified."
         } else {

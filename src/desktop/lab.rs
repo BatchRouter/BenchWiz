@@ -33,7 +33,6 @@ pub(super) struct Lab {
     pub gpu: Gpu,
     page: Page,
     system: System,
-    hero: Option<egui::TextureHandle>,
     profile: String,
     preset: Preset,
     repeat_index: usize,
@@ -71,22 +70,19 @@ impl Lab {
                 } else {
                     format!("Render at {w} × {h}, regardless of window size")
                 };
-                ui.selectable_value(&mut self.preset, preset, preset.label())
+                wiz_ui::radio_value(ui, &mut self.preset, preset, preset.label())
                     .on_hover_text(format!("{hint}\n{} measured seconds per scene", preset.seconds()));
             }
-            ui.add_space(10.);
-            ui.separator();
-            ui.add_space(10.);
-            ui.colored_label(p.muted, "Passes");
-            for (index, count) in [1, 3, 5].into_iter().enumerate() {
-                ui.selectable_value(&mut self.repeat_index, index, format!(" {count} "))
-                    .on_hover_text(if count == 1 {
-                        "Measure once"
-                    } else {
-                        "Repeat the selection and report medians and consistency"
-                    });
+            if ui.max_rect().width() < 610. {
+                ui.end_row();
+            } else {
+                ui.add_space(10.);
+                ui.separator();
+                ui.add_space(10.);
             }
-            if ui.available_width() > 265. {
+            self.pass_controls(ui);
+            let width=ui.max_rect().width();
+            if width<610. || width>840. {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if self.page == Page::Ranking {
                         ui.colored_label(p.muted, "Only matching runs are ranked");
@@ -96,14 +92,23 @@ impl Lab {
                         } else {
                             380
                         };
-                        ui.colored_label(
-                            p.muted,
-                            format!("Up to {} MiB of test data", writes * self.passes()),
-                        );
+                        ui.colored_label(p.muted,format!("Up to {} MiB of test data",writes*self.passes()));
                     }
                 });
             }
         });
+    }
+
+    fn pass_controls(&mut self, ui: &mut Ui) {
+        ui.colored_label(wiz_ui::palette(ui.ctx()).muted, "Passes");
+        for (index, count) in [1, 3, 5].into_iter().enumerate() {
+            wiz_ui::radio_value(ui, &mut self.repeat_index, index, &count.to_string())
+                .on_hover_text(if count == 1 {
+                    "Measure once"
+                } else {
+                    "Repeat the selection and report medians and consistency"
+                });
+        }
     }
 
     pub fn open(gl: Option<&eframe::glow::Context>) -> Self {
@@ -113,6 +118,7 @@ impl Lab {
             ..Default::default()
         };
         lab.reload();
+        lab.reload_advanced();
         lab.profile = lab
             .board
             .runs
@@ -130,6 +136,14 @@ impl Lab {
             }
             Err(error) => self.notice = Some((true, error)),
         }
+    }
+
+    fn profile_name(&self) -> String {
+        match self.profile.trim() {
+            "" => "My PC",
+            value => value,
+        }
+        .to_owned()
     }
 
     fn start(&mut self, tests: [bool; 10]) {
@@ -171,7 +185,7 @@ impl Lab {
     fn complete(&mut self, ctx: &egui::Context) {
         let mut job = self.session.take().unwrap();
         let run_all = std::mem::take(&mut self.advanced.queued);
-        self.reservation = None;
+        let reservation = self.reservation.take();
         if self.closing {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -181,7 +195,7 @@ impl Lab {
             return;
         }
         self.failures = std::mem::take(&mut job.errors);
-        let run = job.result(&self.system, self.profile.clone());
+        let run = job.result(&self.system, self.profile_name());
         if run.passes.iter().flatten().all(Option::is_none) {
             self.notice = Some((true, self.failures.join("  ")));
             return;
@@ -197,7 +211,7 @@ impl Lab {
         }
         self.show_run(run);
         if run_all {
-            self.begin_extended(super::extended::TESTS.to_vec());
+            self.launch_extended(super::extended::TESTS.to_vec(), reservation);
             if self.advanced.job.is_some() {
                 self.advanced.standard = self.report.clone();
             }
@@ -254,8 +268,16 @@ impl Lab {
                             label,
                         );
                         if ui.add(if names { tab } else { tab.icon_only() }).clicked() {
-                            self.page = page;
                             self.notice = None;
+                            match page {
+                                Page::Advanced => self.open_picker(),
+                                Page::History | Page::Ranking => {
+                                    self.reload();
+                                    self.reload_advanced();
+                                    self.page = page;
+                                }
+                                _ => self.page = page,
+                            }
                         }
                     }
                     let tools = Button::quiet(Icon::Code, "Tools");
@@ -308,7 +330,7 @@ impl Lab {
                     ui.add_space(6.);
                 }
                 egui::ScrollArea::vertical()
-                    .id_salt(self.page)
+                    .id_salt((self.page, self.advanced.is_report()))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
@@ -519,9 +541,16 @@ impl Lab {
         });
         ui.add_space(4.);
         ui.add(
-            egui::ProgressBar::new((job.step as f32 + job.fraction) / job.len() as f32)
-                .fill(color)
-                .desired_height(8.),
+            egui::ProgressBar::new(
+                (job.step as f32 + job.fraction)
+                    / if self.advanced.queued {
+                        (27 * job.total_passes) as f32
+                    } else {
+                        job.len() as f32
+                    },
+            )
+            .fill(color)
+            .desired_height(8.),
         );
         if self
             .session
@@ -539,19 +568,8 @@ fn comparable(a: &Run, b: &Run) -> bool {
     a.preset == b.preset && a.passes.len() == b.passes.len() && a.selected == b.selected
 }
 
-fn tint(ui: &Ui, g: usize) -> Color32 {
-    let colors = if wiz_ui::palette(ui.ctx()).light {
-        [[17, 105, 159], [113, 70, 173], [155, 85, 11], [15, 114, 81]]
-    } else {
-        [
-            [117, 201, 255],
-            [197, 158, 255],
-            [255, 186, 100],
-            [123, 234, 167],
-        ]
-    };
-    let [r, g, b] = colors[g];
-    Color32::from_rgb(r, g, b)
+fn tint(ui: &Ui, _group: usize) -> Color32 {
+    wiz_ui::palette(ui.ctx()).accent
 }
 
 #[cfg(test)]

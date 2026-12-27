@@ -101,6 +101,39 @@ fn advanced_picker_fits_compact_and_wide_windows() {
 }
 
 #[test]
+fn narrow_pass_selectors_are_a_single_row_at_minimum_height() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    for page in [Page::Home, Page::Customize, Page::Advanced, Page::Ranking] {
+        let mut lab = Lab {
+            page,
+            ..Lab::default()
+        };
+        for width in [590., 645., 690., 720., 780., 920., 1130.] {
+            let mut input = frame(width);
+            input.screen_rect.as_mut().unwrap().max.y = 460.;
+            let _ = ctx.run_ui(input.clone(), |ui| lab.draw(ui));
+            let out = ctx.run_ui(input, |ui| lab.draw(ui));
+            let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+            let bounds = ["1", "3", "5"].map(|name| {
+                nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(name))
+                    .and_then(|(_, n)| n.bounds())
+                    .unwrap_or_else(|| panic!("{page:?} missing {name} at {width}"))
+            });
+            for b in bounds {
+                assert!(
+                    b.y0 == bounds[0].y0 && b.y1 <= 460. && b.x1 <= f64::from(width),
+                    "{page:?} at {width} {bounds:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn no_gl_or_empty_requests_never_start_or_save_fake_scores() {
     let mut lab = Lab::default();
     lab.start([false; 10]);

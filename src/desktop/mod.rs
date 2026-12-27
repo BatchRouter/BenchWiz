@@ -26,6 +26,10 @@ const START: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COM
 const EXPORT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 
 pub fn run() -> Result<(), String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let Some(result) = extended::tensor_worker() {
+        return result;
+    }
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../../assets/benchwiz.rgba");
     wiz_ui::start::run(
         "BenchWiz",
@@ -710,8 +714,8 @@ fn card(ui: &Ui) -> Frame {
     Frame::new()
         .fill(palette.panel)
         .stroke(egui::Stroke::new(1.0_f32, palette.line))
-        .corner_radius(8)
-        .inner_margin(14)
+        .corner_radius(9)
+        .inner_margin(16)
 }
 
 #[cfg(test)]

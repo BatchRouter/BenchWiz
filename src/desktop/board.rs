@@ -16,6 +16,7 @@ pub const BASE: [f64; 10] = [4000., 32000., 1400., 16., 7., 1000., 2000., 60., 6
 const GROUPS: [std::ops::Range<usize>; 4] = [0..3, 3..5, 5..7, 7..10];
 const MAX_RUNS: usize = 1000;
 const MAX_HISTORY_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_SHARE_BYTES: u64 = 16 * 1024;
 const LEGACY_HISTORY: &str = if cfg!(debug_assertions) {
     "history-v2-debug.json"
 } else {
@@ -238,6 +239,9 @@ impl Run {
     }
 
     pub fn score(&self) -> Option<u32> {
+        if self.passes.iter().flatten().any(Option::is_none) {
+            return None;
+        }
         let mut product = 1.;
         for index in 0..GROUPS.len() {
             product *= self.ratio(index)?;
@@ -247,33 +251,12 @@ impl Run {
 
     pub fn export(&self, path: &Path) -> Result<(), String> {
         self.validate()?;
-        if path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| {
-                name.eq_ignore_ascii_case("history-v1.json")
-                    || name.eq_ignore_ascii_case("advanced-v1.json")
-                    || name.eq_ignore_ascii_case("advanced-v1-debug.json")
-                    || name.eq_ignore_ascii_case("advanced.lock")
-                    || name.eq_ignore_ascii_case("history-v1-debug.json")
-                    || name.eq_ignore_ascii_case("history-v2.json")
-                    || name.eq_ignore_ascii_case("history-v2-debug.json")
-                    || name.eq_ignore_ascii_case("history-v3.json")
-                    || name.eq_ignore_ascii_case("history-v3-debug.json")
-                    || name.eq_ignore_ascii_case(LOCK)
-                    || name.eq_ignore_ascii_case(SESSION)
-            })
-        {
-            return Err(
-                "This filename is reserved for history. Choose another, such as result.json."
-                    .into(),
-            );
-        }
+        check_export_path(path)?;
         let share = Share {
             suite: self.preset.suite(),
             run: self.clone(),
         };
-        save(path, &share)
+        save(path, &share, MAX_SHARE_BYTES)
     }
 }
 
@@ -394,7 +377,7 @@ impl Board {
     pub fn import(&mut self, path: &Path) -> Result<(), String> {
         let file =
             File::open(path).map_err(|error| format!("Cannot open {}. {error}", path.display()))?;
-        let Share { suite, mut run } = read(file, path, 16 * 1024)?;
+        let Share { suite, mut run } = read(file, path, MAX_SHARE_BYTES)?;
         if suite != run.preset.suite() {
             return Err("The result's benchmark version does not match its GPU preset.".into());
         }
@@ -439,7 +422,7 @@ impl Board {
             return Err("Another BenchWiz window changed history. Reload it and retry.".into());
         }
         change(&mut current.runs)?;
-        save(&path, &current)?;
+        save(&path, &current, MAX_HISTORY_BYTES)?;
         *self = current;
         Ok(())
     }
@@ -488,14 +471,45 @@ pub(super) fn read<T: serde::de::DeserializeOwned>(
         .map_err(|error| format!("Invalid BenchWiz file {}. {error}", path.display()))
 }
 
-pub(super) fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {
+pub(super) fn check_export_path(path: &Path) -> Result<(), String> {
+    let reserved = |path: &Path| {
+        let Some(name) = path.file_name() else {
+            return true;
+        };
+        // Windows also accepts trailing dots/spaces and named data streams.
+        let name = name.to_string_lossy();
+        let name = name
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches(['.', ' '])
+            .to_ascii_lowercase();
+        name.starts_with("history-v") || name.starts_with("advanced-v") || name.ends_with(".lock")
+    };
+    if reserved(path) || path.canonicalize().is_ok_and(|target| reserved(&target)) {
+        return Err(
+            "This filename is reserved for history. Choose another, such as result.json.".into(),
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn save(path: &Path, value: &impl Serialize, limit: u64) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let write = || -> io::Result<()> {
         let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+        // JSON escaping can expand error and adapter labels. Never replace
+        // readable history with a file that exceeds its own reader's limit.
         let bytes = serde_json::to_vec_pretty(value)?;
+        if bytes.len() as u64 > limit {
+            return Err(io::Error::other(format!(
+                "The result exceeds the {} KiB limit.",
+                limit / 1024
+            )));
+        }
         staged.write_all(&bytes)?;
         staged.as_file().sync_all()?;
         staged.persist(path)?;

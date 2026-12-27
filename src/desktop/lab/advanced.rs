@@ -7,19 +7,27 @@ enum View {
     #[default]
     Tests,
     Report,
-    History,
-    Ranking,
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+enum Filter {
+    #[default]
+    All,
+    Standard,
+    Advanced,
 }
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Ranking {
-    #[default]
+    Standard,
     Advanced,
     Graphics,
+    #[default]
     Combined,
 }
 impl Ranking {
     fn score(self, r: &Report) -> Option<u32> {
         match self {
+            Self::Standard => None,
             Self::Advanced => r.score(false),
             Self::Graphics => r.score(true),
             Self::Combined => r.total(),
@@ -31,6 +39,8 @@ pub(super) struct Panel {
     pub job: Option<Job>,
     pub queued: bool,
     view: View,
+    filter: Filter,
+    return_page: Page,
     selected: [bool; ext::TESTS.len()],
     report: Option<Report>,
     history: Archive,
@@ -44,6 +54,8 @@ impl Default for Panel {
             standard: None,
             queued: false,
             view: View::Tests,
+            filter: Filter::All,
+            return_page: Page::Advanced,
             selected: [true; ext::TESTS.len()],
             report: None,
             history: Archive::default(),
@@ -53,6 +65,9 @@ impl Default for Panel {
     }
 }
 impl Panel {
+    pub(super) fn is_report(&self) -> bool {
+        self.view == View::Report
+    }
     fn marked(&self) -> Vec<Test> {
         ext::TESTS
             .iter()
@@ -68,21 +83,21 @@ fn ink(ui: &Ui, group: usize) -> Color32 {
 
 impl Lab {
     pub(super) fn begin_extended(&mut self, tests: Vec<Test>) {
+        self.launch_extended(tests, None);
+    }
+
+    pub(super) fn launch_extended(&mut self, tests: Vec<Test>, reservation: Option<std::fs::File>) {
         if self.session.is_some() || self.advanced.job.is_some() {
             return;
         }
-        let name = match self.profile.trim() {
-            "" => "My PC",
-            value => value,
-        }
-        .to_owned();
-        let launch = self
-            .board
-            .reserve_hardware()
+        let name = self.profile_name();
+        let launch = reservation
+            .map_or_else(|| self.board.reserve_hardware(), Ok)
             .and_then(|lock| Job::spawn(tests, self.passes(), name, self.system.cpu.clone(), lock));
         match launch {
             Ok(job) => {
                 self.advanced.standard = None;
+                self.advanced.return_page = Page::Advanced;
                 self.page = Page::Advanced;
                 self.advanced.texture = None;
                 self.advanced.job = Some(job);
@@ -106,14 +121,6 @@ impl Lab {
         self.advanced.queued = self.session.is_some();
         if self.advanced.queued {
             self.page = Page::Home;
-        }
-    }
-    pub(super) fn open_extended_history(&mut self, rank: bool) {
-        self.page = Page::Advanced;
-        self.advanced.view = if rank { View::Ranking } else { View::History };
-        match Archive::load() {
-            Ok(a) => self.advanced.history = a,
-            Err(e) => self.notice = Some((true, e)),
         }
     }
     fn finish_extended(&mut self, ctx: &egui::Context, result: Result<Report, String>) {
@@ -140,7 +147,18 @@ impl Lab {
                 self.advanced.report = Some(report);
                 self.advanced.view = View::Report;
             }
-            Err(e) => self.notice = Some((true, e)),
+            Err(e) => {
+                let completed = self.advanced.standard.take().is_some();
+                let message = if completed {
+                    format!("{e} The standard report is still available.")
+                } else {
+                    e
+                };
+                if completed {
+                    self.page = Page::Report;
+                }
+                self.notice = Some((true, message));
+            }
         }
     }
 
@@ -165,7 +183,12 @@ impl Lab {
             )
         };
         let spec = job.tests[step % job.tests.len()].spec();
-        let total = job.tests.len() * job.passes;
+        let offset = if self.advanced.standard.is_some() {
+            10 * job.passes
+        } else {
+            0
+        };
+        let total = job.tests.len() * job.passes + offset;
         let color = ink(ui, spec.group);
         if let Some(rgba) = frame {
             let image = egui::ColorImage::from_rgba_unmultiplied(
@@ -203,7 +226,7 @@ impl Lab {
                 {
                     job.cancel();
                 }
-                ui.colored_label(p.muted, format!("Test {}/{}", step + 1, total));
+                ui.colored_label(p.muted, format!("Test {}/{}", offset + step + 1, total));
             });
         });
         ui.colored_label(p.muted, spec.detail);
@@ -222,13 +245,35 @@ impl Lab {
             let rect = Rect::from_center_size(r.center(), vec2(w, w * 9. / 16.));
             egui::Image::new(tex).paint_at(ui, rect);
         } else if trace.len() > 1 {
-            let graph = r.shrink(27.);
+            let mut graph = r.shrink2(vec2(24., 38.));
+            graph.min.x += 70.;
+            let tick = fonts::font(ui.ctx(), 12., fonts::LABEL);
+            painter.text(
+                pos2(graph.left(), r.top() + 16.),
+                Align2::LEFT_CENTER,
+                format!("Throughput  ·  {}", spec.unit),
+                tick.clone(),
+                p.muted,
+            );
+            painter.text(
+                pos2(graph.right(), r.bottom() - 16.),
+                Align2::RIGHT_CENTER,
+                format!("Last {} samples", trace.len()),
+                tick.clone(),
+                p.muted,
+            );
             let peak = trace.iter().copied().fold(0., f64::max) as f32 * 1.12;
-            for k in 0..=5 {
-                painter.hline(
-                    graph.x_range(),
-                    graph.bottom() - graph.height() * k as f32 / 5.,
-                    Stroke::new(1.0_f32, p.line),
+            let ticks = if graph.height() > 180. { 5 } else { 2 };
+            for k in 0..=ticks {
+                let t = k as f32 / ticks as f32;
+                let y = graph.bottom() - graph.height() * t;
+                painter.hline(graph.x_range(), y, Stroke::new(1.0_f32, p.line));
+                painter.text(
+                    pos2(graph.left() - 10., y),
+                    Align2::RIGHT_CENTER,
+                    format!("{:.1}", peak * t),
+                    tick.clone(),
+                    p.muted,
                 );
             }
             let points = trace
@@ -283,7 +328,7 @@ impl Lab {
         });
         ui.add_space(5.);
         ui.add(
-            egui::ProgressBar::new((step as f32 + fraction) / total as f32)
+            egui::ProgressBar::new(((offset + step) as f32 + fraction) / total as f32)
                 .fill(color)
                 .desired_height(8.),
         );
@@ -291,22 +336,34 @@ impl Lab {
     }
     pub(super) fn extended_page(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
-            heading(ui, "Advanced", 25.);
-            ui.add_space(8.);
-            for (v, name) in [
-                (View::Tests, "Tests"),
-                (View::Report, "Report"),
-                (View::History, "History"),
-                (View::Ranking, "Leaderboard"),
-            ] {
-                if v == View::Report && self.advanced.report.is_none() {
-                    continue;
+            if self.advanced.is_report() {
+                if ui.add(Button::icon(Icon::Back, "Back")).clicked() {
+                    self.page = self.advanced.return_page;
+                    self.advanced.view = View::Tests;
                 }
-                if ui.selectable_label(v == self.advanced.view, name).clicked() {
-                    self.advanced.view = v;
-                    if matches!(v, View::History | View::Ranking) {
-                        self.open_extended_history(v == View::Ranking);
-                    }
+                heading(
+                    ui,
+                    if self
+                        .advanced
+                        .report
+                        .as_ref()
+                        .is_some_and(|r| r.standard.is_some())
+                    {
+                        "Combined report"
+                    } else {
+                        "Advanced report"
+                    },
+                    22.,
+                );
+            } else {
+                heading(ui, "Advanced tests", 22.);
+                if self.advanced.report.is_some()
+                    && ui
+                        .add(Button::quiet(Icon::Document, "Last report"))
+                        .clicked()
+                {
+                    self.advanced.return_page = Page::Advanced;
+                    self.advanced.view = View::Report;
                 }
             }
         });
@@ -314,7 +371,6 @@ impl Lab {
         match self.advanced.view {
             View::Tests => self.extended_picker(ui),
             View::Report => self.extended_report(ui),
-            View::History | View::Ranking => self.extended_list(ui),
         }
     }
     fn extended_picker(&mut self, ui: &mut Ui) {
@@ -345,11 +401,12 @@ impl Lab {
             if ui.add(Button::quiet(Icon::Close, "Clear")).clicked() {
                 self.advanced.selected.fill(false);
             }
-            ui.add_space(6.);
-            ui.colored_label(p.muted, "Passes");
-            for (i, n) in [1, 3, 5].into_iter().enumerate() {
-                ui.selectable_value(&mut self.repeat_index, i, format!(" {n} "));
+            if ui.max_rect().width() < 700. {
+                ui.end_row();
+            } else {
+                ui.add_space(6.);
             }
+            self.pass_controls(ui);
         });
         ui.add_space(6.);
         ui.colored_label(
@@ -475,7 +532,7 @@ impl Lab {
             ];
             if let Some(run) = standard {
                 metrics.push(("Standard", points(run.score())));
-                metrics.push(("Combined", points(report.total())));
+                metrics.insert(0, ("Combined", points(report.total())));
             }
             if report.rows.len() == 1
                 && let Some(rate) = report.rows[0].rate()
@@ -511,16 +568,61 @@ impl Lab {
                             } else {
                                 22.
                             })
-                            .color(p.accent),
+                            .color(
+                                if key == "Combined"
+                                    || (standard.is_none() && key != "Tests complete")
+                                {
+                                    p.accent
+                                } else {
+                                    p.text
+                                },
+                            ),
                     );
                 }
             });
         });
         ui.add_space(5.);
-        ui.colored_label(
-            p.muted,
-            "Graphics requires all 8 rendering and compute tests. Advanced requires all 17. Hover a rate for pass details.",
-        );
+        if report.rows.len() >= 8 {
+            ui.colored_label(
+                p.muted,
+                "Graphics requires all 8 rendering and compute tests. Advanced requires all 17.",
+            );
+        }
+        if different_adapters(report) {
+            ui.colored_label(p.warning,"DirectX and Vulkan report different GPUs. Compare their frame rates only when both use the same device.");
+        }
+        if report.passes > 1 {
+            ui.collapsing("All passes", |ui| {
+                if let Some(run) = standard {
+                    for (i, unit) in UNITS.iter().enumerate() {
+                        let rates = run
+                            .passes
+                            .iter()
+                            .map(|pass| {
+                                pass[i].map_or_else(|| "Skipped".to_owned(), |v| format!("{v:.2}"))
+                            })
+                            .collect::<Vec<_>>()
+                            .join("   /   ");
+                        ui.label(format!("{}    {rates} {unit}", session::name(i)));
+                    }
+                }
+                for row in &report.rows {
+                    let rates = (0..report.passes)
+                        .map(|i| {
+                            row.samples
+                                .get(i)
+                                .map_or_else(|| "Skipped".to_owned(), |v| format!("{v:.2}"))
+                        })
+                        .collect::<Vec<_>>()
+                        .join("   /   ");
+                    ui.label(format!(
+                        "{}    {rates} {}",
+                        row.test.spec().name,
+                        row.test.spec().unit
+                    ));
+                }
+            });
+        }
         if let Some(run) = standard {
             ui.collapsing(
                 format!("Standard suite · {} · 10 tests", run.preset.label()),
@@ -554,7 +656,7 @@ impl Lab {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.strong(spec.name);
+                ui.label(fonts::weight(ui.ctx(), spec.name, fonts::LABEL));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if let Some(rate) = row.rate() {
                         ui.colored_label(color, format!("{} pts", row.points().unwrap()));
@@ -596,97 +698,329 @@ impl Lab {
         }
     }
 
-    fn extended_list(&mut self, ui: &mut Ui) {
-        let ranked = self.advanced.view == View::Ranking;
-        let p = wiz_ui::palette(ui.ctx());
+    pub(super) fn reset_filter(&mut self) {
+        self.advanced.filter = Filter::All;
+    }
+    pub(super) fn reload_advanced(&mut self) {
+        match Archive::load() {
+            Ok(archive) => self.advanced.history = archive,
+            Err(e) => {
+                self.advanced.history = Archive::default();
+                self.notice = Some((true, format!("Could not load advanced history. {e}")));
+            }
+        }
+    }
+
+    pub(super) fn open_picker(&mut self) {
+        self.page = Page::Advanced;
+        self.advanced.view = View::Tests;
+    }
+
+    pub(super) fn open_history(&mut self, advanced: bool) {
+        self.reload();
+        self.reload_advanced();
+        self.page = Page::History;
+        self.advanced.filter = if advanced {
+            Filter::Advanced
+        } else {
+            Filter::Standard
+        };
+    }
+
+    fn mixed_rows(&self, local_only: bool) -> Vec<(u64, bool, usize)> {
+        let recent = &self.advanced.history.runs;
+        let mut rows: Vec<_> = recent
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.at, true, i))
+            .collect();
+        for (i, run) in self.board.runs.iter().enumerate() {
+            if local_only && run.imported {
+                continue;
+            }
+            if recent.iter().any(|r| r.standard.as_ref() == Some(run)) {
+                continue;
+            }
+            rows.push((run.at, false, i));
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+        rows
+    }
+
+    pub(super) fn recent_runs(&mut self, ui: &mut Ui) {
+        let limit = if self.page == Page::Home {
+            3
+        } else {
+            usize::MAX
+        };
+        let rows = self.mixed_rows(self.page != Page::Home && self.local_only);
+        if rows.is_empty() {
+            let p = wiz_ui::palette(ui.ctx());
+            ui.colored_label(
+                p.muted,
+                "No runs yet. Run a test or import a standard report from History.",
+            );
+        }
+        for (_, advanced, i) in rows.into_iter().take(limit) {
+            if advanced {
+                self.advanced_row(ui, i, None);
+            } else {
+                self.run_row(ui, i, None);
+            }
+        }
+    }
+
+    pub(super) fn suite_filter(&mut self, ui: &mut Ui, ranked: bool) -> bool {
         if ranked {
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.advanced.ranking, Ranking::Advanced, "Advanced");
-                ui.selectable_value(&mut self.advanced.ranking, Ranking::Graphics, "Graphics");
-                ui.selectable_value(&mut self.advanced.ranking, Ranking::Combined, "Combined");
-                if self.advanced.ranking == Ranking::Combined {
-                    for preset in Preset::ALL {
-                        ui.selectable_value(&mut self.preset, preset, preset.label());
+                for (value, label, icon) in [
+                    (Ranking::Combined, "Combined", Icon::Grid),
+                    (Ranking::Standard, "Standard", Icon::Test),
+                    (Ranking::Advanced, "Advanced", Icon::Scan),
+                    (Ranking::Graphics, "Graphics", Icon::Display),
+                ] {
+                    if ui
+                        .add(Button::tab(self.advanced.ranking == value, icon, label))
+                        .clicked()
+                    {
+                        self.advanced.ranking = value;
                     }
                 }
-                ui.add_space(10.);
-                ui.label("Passes");
-                for (i, n) in [1, 3, 5].into_iter().enumerate() {
-                    ui.selectable_value(&mut self.repeat_index, i, n.to_string());
+            });
+            ui.add_space(8.);
+            if self.advanced.ranking == Ranking::Standard {
+                return false;
+            }
+            if self.advanced.ranking == Ranking::Combined {
+                self.settings(ui);
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Passes");
+                    for (i, n) in [1, 3, 5].into_iter().enumerate() {
+                        wiz_ui::radio_value(ui, &mut self.repeat_index, i, &n.to_string());
+                    }
+                });
+            }
+            self.extended_list(ui, true);
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for (value, label, icon) in [
+                    (Filter::All, "All runs", Icon::Recent),
+                    (Filter::Standard, "Standard", Icon::Test),
+                    (Filter::Advanced, "Advanced & combined", Icon::Scan),
+                ] {
+                    if ui
+                        .add(Button::tab(self.advanced.filter == value, icon, label))
+                        .clicked()
+                    {
+                        self.advanced.filter = value;
+                    }
                 }
             });
+            ui.add_space(8.);
+            match self.advanced.filter {
+                Filter::Standard => return false,
+                Filter::Advanced => self.extended_list(ui, false),
+                Filter::All => self.recent_runs(ui),
+            }
         }
-        ui.colored_label(
-            p.muted,
-            "Local results from the last 100 advanced runs. Select a row to open the report.",
-        );
-        let ranking = if ranked {
-            self.advanced.ranking
-        } else {
-            Ranking::Advanced
-        };
+        true
+    }
+
+    fn extended_list(&mut self, ui: &mut Ui, ranked: bool) {
+        let p = wiz_ui::palette(ui.ctx());
+        let ranking = self.advanced.ranking;
         let mut items: Vec<_> = self
             .advanced
             .history
             .runs
             .iter()
-            .filter(|r| {
+            .enumerate()
+            .filter(|(_, r)| {
                 !ranked
                     || (r.passes == self.passes()
                         && ranking.score(r).is_some()
                         && (ranking != Ranking::Combined
                             || r.standard.as_ref().is_some_and(|s| s.preset == self.preset)))
             })
+            .map(|(index, r)| (index, ranking.score(r)))
             .collect();
         if ranked {
-            items.sort_by_key(|r| std::cmp::Reverse(ranking.score(r)));
+            items.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
         }
-        ui.add_space(12.);
+        ui.colored_label(
+            p.muted,
+            "Local results from the last 100 advanced runs. Select a row to open the report.",
+        );
+        ui.add_space(8.);
         if items.is_empty() {
-            ui.label("No matching runs yet.");
+            let help = match (ranked, ranking) {
+                (true, Ranking::Graphics) => {
+                    "Complete all eight rendering and compute tests to rank here."
+                }
+                (true, Ranking::Combined) => {
+                    "Complete all 27 tests at this preset and pass count to rank here."
+                }
+                (true, _) => "Complete all 17 advanced tests at this pass count to rank here.",
+                _ => "No advanced results yet.",
+            };
+            ui.label(help);
         }
-        for (i, report) in items.into_iter().enumerate() {
-            let prefix = if ranked {
-                format!("#{}    ", i + 1)
-            } else {
-                String::new()
-            };
-            let value = if !ranked && report.standard.is_some() {
-                report.total()
-            } else {
-                ranking.score(report)
-            }
-            .map(|p| format!("{p} pts"))
-            .unwrap_or_else(|| format!("{} tests", report.count()));
-            let suffix = if ranked {
-                String::new()
-            } else if let Some(run) = &report.standard {
-                format!(" · Combined {}", run.preset.label())
-            } else if report.rows.len() == 1 {
-                format!(" · {}", report.rows[0].test.spec().name)
-            } else {
-                " · Advanced".into()
-            };
-            let text = format!(
-                "{prefix}{}{suffix}    ·    {}×    ·    {}    ·    {value}",
-                report.name,
-                report.passes,
-                scores::date(report.at)
-            );
-            if ui
-                .add_sized([ui.available_width(), 42.], egui::Button::new(text))
-                .on_hover_text(&report.cpu)
-                .clicked()
-            {
-                self.advanced.report = Some(report.clone());
-                self.advanced.view = View::Report;
-            }
-            ui.add_space(4.);
+        for (i, (index, _)) in items.into_iter().enumerate() {
+            self.advanced_row(ui, index, ranked.then_some(i + 1));
+        }
+    }
+
+    fn advanced_row(&mut self, ui: &mut Ui, index: usize, rank: Option<usize>) {
+        let report = &self.advanced.history.runs[index];
+        let p = wiz_ui::palette(ui.ctx());
+        let suite = if rank.is_some() && self.advanced.ranking == Ranking::Graphics {
+            "Graphics".to_owned()
+        } else if rank.is_some() && self.advanced.ranking == Ranking::Advanced {
+            "Advanced".to_owned()
+        } else if let Some(run) = &report.standard {
+            format!("Combined · {}", run.preset.label())
+        } else if report.rows.len() == 1 {
+            report.rows[0].test.spec().name.to_owned()
+        } else {
+            "Advanced".to_owned()
+        };
+        let title = format!(
+            "{}{}   ·   {suite}",
+            rank.map_or(String::new(), |n| format!("#{n}     ")),
+            report.name
+        );
+        let score = if rank.is_some() {
+            self.advanced.ranking.score(report)
+        } else if report.standard.is_some() {
+            report.total()
+        } else if report.rows.len() == 1 {
+            report.rows[0].points()
+        } else {
+            report.score(false).or_else(|| report.score(true))
+        };
+        let value = score.map_or_else(
+            || {
+                let standard = report.standard.as_ref();
+                let completed =
+                    report.count() + standard.map_or(0, |run| run.values.iter().flatten().count());
+                let total = report.rows.len() + standard.map_or(0, |_| 10);
+                format!("{completed} of {total} tests")
+            },
+            |v| format!("{v} pts"),
+        );
+        let detail = format!(
+            "{}×   ·   {}   ·   {}",
+            report.passes,
+            scores::date(report.at),
+            report.cpu
+        );
+        if wiz_ui::Row::new(&title)
+            .line(&detail)
+            .clickable()
+            .show_with(ui, |ui| {
+                wiz_ui::icons::show(ui, Icon::ChevronRight, 16., p.muted);
+                ui.label(
+                    fonts::weight(ui.ctx(), value, fonts::HEADING)
+                        .size(16.)
+                        .color(p.accent),
+                );
+            })
+            .response
+            .on_hover_text(&detail)
+            .clicked()
+        {
+            self.advanced.return_page = self.page;
+            self.advanced.report = Some(report.clone());
+            self.advanced.view = View::Report;
+            self.page = Page::Advanced;
         }
     }
 }
+fn different_adapters(report: &Report) -> bool {
+    let name = |test| {
+        report
+            .rows
+            .iter()
+            .find(|row| row.test == test && row.error.is_none())
+            .and_then(|row| row.detail.split(" · ").nth(1))
+    };
+    matches!((name(Test::DirectX),name(Test::Vulkan)),(Some(a),Some(b)) if !a.eq_ignore_ascii_case(b))
+}
+
 fn points(score: Option<u32>) -> String {
     score
         .map(|s| s.to_string())
         .unwrap_or_else(|| "Incomplete".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn combined_history_shows_one_row_and_preserves_the_standard_entry() {
+        let mut lab = Lab::default();
+        let standard = Run::new(
+            "My PC".into(),
+            "CPU".into(),
+            "GPU".into(),
+            32,
+            Preset::Qhd,
+            [true; 10],
+            vec![BASE.map(Some)],
+        );
+        let mut imported = standard.clone();
+        imported.imported = true;
+        lab.board.runs = vec![standard.clone(), imported];
+        let report = Report {
+            at: standard.at + 1,
+            standard: Some(standard),
+            name: "My PC".into(),
+            cpu: "CPU".into(),
+            passes: 1,
+            rows: ext::TESTS
+                .iter()
+                .map(|&test| ext::ResultRow {
+                    test,
+                    samples: vec![test.spec().reference],
+                    error: None,
+                    detail: String::new(),
+                })
+                .collect(),
+        };
+        let at = report.at;
+        lab.advanced.history.runs.push(report);
+        assert_eq!(
+            lab.mixed_rows(false),
+            vec![(at, true, 0), (at - 1, false, 1)]
+        );
+        assert_eq!(lab.mixed_rows(true), vec![(at, true, 0)]);
+        assert_eq!(lab.board.runs.len(), 2);
+        assert_eq!(
+            lab.advanced.ranking.score(&lab.advanced.history.runs[0]),
+            Some(1000)
+        );
+    }
+
+    #[test]
+    fn adapter_check_ignores_backend_and_driver_versions() {
+        let mut report = Report {
+            at: 1,
+            standard: None,
+            name: "PC".into(),
+            cpu: "CPU".into(),
+            passes: 1,
+            rows: [Test::DirectX, Test::Vulkan]
+                .map(ext::ResultRow::new)
+                .to_vec(),
+        };
+        report.rows[0].detail = "Dx12 · Example GPU".into();
+        report.rows[1].detail = "Vulkan · Example GPU · 8.0 GiB · driver".into();
+        assert!(!different_adapters(&report));
+        report.rows[1].detail = "Vulkan · Other GPU".into();
+        assert!(different_adapters(&report));
+        report.rows[1].error = Some("Skipped".into());
+        assert!(!different_adapters(&report));
+    }
 }

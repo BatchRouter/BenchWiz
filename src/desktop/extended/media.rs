@@ -8,10 +8,13 @@ use std::time::{Duration, Instant};
 #[path = "media/tensor.rs"]
 mod tensor;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) use tensor::worker as tensor_worker;
+
 pub(super) fn tensor(ctx: &Meter) -> Result<(f64, String), String> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tensor::measure(ctx)
+        tensor::supervise(ctx)
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
@@ -148,10 +151,67 @@ struct Worker(Child);
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
+        if !matches!(self.0.try_wait(), Ok(Some(_))) && self.0.kill().is_ok() {
+            // Windows termination can be asynchronous during driver cleanup.
+            // Bound the wait and release the process handle even in that case.
+            #[cfg(windows)]
+            {
+                let start = Instant::now();
+                while start.elapsed() < Duration::from_secs(1)
+                    && matches!(self.0.try_wait(), Ok(None))
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            #[cfg(not(windows))]
             let _ = self.0.wait();
         }
+    }
+}
+
+// Time advancing frame counts only. FFmpeg also emits periodic reports
+// with the same count while a decoder or encoder is blocked.
+#[derive(Default)]
+struct VideoClock {
+    previous: u32,
+    advanced: Duration,
+    baseline: Option<(u32, Duration)>,
+    before_warmup: Option<(u32, Duration)>,
+    rate: f64,
+}
+
+impl VideoClock {
+    fn observe(&mut self, count: u32, frames: u32, elapsed: Duration) -> Result<(), String> {
+        if count < self.previous || count > frames {
+            return Err("Unexpected FFmpeg frame count.".into());
+        }
+        if count == self.previous {
+            return Ok(());
+        }
+        self.previous = count;
+        self.advanced = elapsed;
+        // Prefer a baseline after initialization. For fast hardware that
+        // finishes by the first post-warmup report, keep an earlier frame
+        // count so the measured interval still excludes initial startup.
+        if count < frames && elapsed < Duration::from_millis(500) {
+            self.before_warmup.get_or_insert((count, elapsed));
+            return Ok(());
+        }
+        let short = self
+            .baseline
+            .is_none_or(|(_, time)| elapsed.saturating_sub(time) < Duration::from_millis(100));
+        if count == frames && short && self.before_warmup.is_some() {
+            self.baseline = self.before_warmup;
+        }
+        let (base, time) = *self.baseline.get_or_insert((count, elapsed));
+        if count > base && elapsed > time {
+            self.rate = f64::from(count - base) / (elapsed - time).as_secs_f64();
+        }
+        Ok(())
+    }
+
+    fn stalled(&self, elapsed: Duration) -> bool {
+        elapsed.saturating_sub(self.advanced) >= Duration::from_secs(30)
     }
 }
 
@@ -180,13 +240,8 @@ fn run(
     drop(cmd);
     let start = Instant::now();
     let mut log = String::new();
-    let mut first = None;
-    let mut previous = 0;
-    let mut rate = 0.0;
+    let mut clock = VideoClock::default();
     let mut ended = false;
-
-    // The subprocess must be reaped on every exit path. Use a hard deadline
-    // even if the driver stops producing frames.
 
     loop {
         let status = child.0.try_wait().map_err(io)?;
@@ -196,9 +251,6 @@ fn run(
         }
         if ctx.cancelled() {
             return Err("Cancelled".into());
-        }
-        if elapsed > Duration::from_secs(30) {
-            return Err(format!("{backend} timed out after 30 seconds."));
         }
         if let Some(status) = status
             && !status.success()
@@ -220,7 +272,7 @@ fn run(
             .take(32 * 1024)
             .read_to_string(&mut log)
             .map_err(io)?;
-        if progress.as_file().metadata().map_err(io)?.len() > 128 * 1024 {
+        if progress.as_file().metadata().map_err(io)?.len() > 8 * 1024 * 1024 {
             return Err("Too much FFmpeg progress data.".into());
         }
         if let Some(end) = log.rfind('\n') {
@@ -233,34 +285,73 @@ fn run(
                     .strip_prefix("frame=")
                     .and_then(|v| v.trim().parse::<u32>().ok())
                 {
-                    if count == previous {
-                        continue;
-                    }
-                    if count < previous || count > frames {
-                        return Err("Unexpected FFmpeg frame count.".into());
-                    }
-                    previous = count;
-                    // Exclude the first 0.5 s of startup, clip generation,
-                    // device initialization and initial driver buffering.
-                    if timed && count > 0 && elapsed >= Duration::from_millis(500) {
-                        let (base, time) = *first.get_or_insert((count, elapsed));
-                        if count > base && elapsed > time {
-                            rate = f64::from(count - base) / (elapsed - time).as_secs_f64();
-                            ctx.update(count as f32 / frames as f32, rate);
-                        }
+                    let advanced = count > clock.previous;
+                    clock.observe(count, frames, elapsed)?;
+                    if advanced && timed && clock.rate > 0. {
+                        ctx.update(count as f32 / frames as f32, clock.rate);
                     }
                 }
             }
             log.drain(..=end);
         }
         if status.is_some() {
-            if !ended || previous != frames || (timed && rate <= 0.) {
+            if !ended || clock.previous != frames {
                 return Err(format!(
                     "{backend} did not complete the expected {frames} frames."
                 ));
             }
-            return Ok(rate);
+            if timed && clock.rate <= 0. {
+                return Err(format!(
+                    "{backend} produced too few distinct timing samples."
+                ));
+            }
+            return Ok(clock.rate);
+        }
+        if clock.stalled(elapsed) {
+            return Err(format!("{backend} made no frame progress for 30 seconds."));
         }
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_progress_extends_watchdog_but_repeated_counts_do_not() {
+        let mut clock = VideoClock::default();
+        for i in 1..=4 {
+            let elapsed = Duration::from_secs(i * 15);
+            clock.observe(i as u32 * 300, 1800, elapsed).unwrap();
+            assert!(!clock.stalled(elapsed));
+        }
+        assert_eq!(clock.rate, 20.);
+        clock.observe(1200, 1800, Duration::from_secs(89)).unwrap();
+        assert!(clock.stalled(Duration::from_secs(90)));
+        assert!(clock.observe(1199, 1800, Duration::from_secs(91)).is_err());
+        assert!(clock.observe(1801, 1800, Duration::from_secs(91)).is_err());
+    }
+
+    #[test]
+    fn video_timing_excludes_startup_and_handles_short_clips() {
+        let mut clock = VideoClock::default();
+        for (frame, time) in [(1, 100), (600, 500), (1800, 1500)] {
+            clock
+                .observe(frame, 1800, Duration::from_millis(time))
+                .unwrap();
+        }
+        assert_eq!(clock.rate, 1200.);
+        let mut fast = VideoClock::default();
+        fast.observe(200, 1800, Duration::from_millis(200)).unwrap();
+        fast.observe(1800, 1800, Duration::from_millis(600))
+            .unwrap();
+        assert_eq!(fast.rate, 4000.);
+        let mut tail = VideoClock::default();
+        for (frame, time) in [(200, 200), (1799, 580), (1800, 600)] {
+            tail.observe(frame, 1800, Duration::from_millis(time))
+                .unwrap();
+        }
+        assert_eq!(tail.rate, 4000.);
     }
 }

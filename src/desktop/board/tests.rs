@@ -255,6 +255,43 @@ fn bad_shares_do_not_change_history() {
 }
 
 #[test]
+fn exports_cannot_replace_either_suite_history_or_locks() {
+    let dir = tempdir().unwrap();
+    let run = reference();
+    for file in [
+        "history-v1.json",
+        "history-v2-debug.json",
+        "HISTORY-V3.JSON",
+        "advanced-v1.json",
+        "ADVANCED-V1-DEBUG.JSON",
+        "advanced.lock",
+        LOCK,
+        SESSION,
+    ] {
+        let path = dir.path().join(file);
+        fs::write(&path, "original").unwrap();
+        assert!(run.export(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+    }
+    for alias in ["advanced.lock. ", "hardware.lock:stream", "history.lock."] {
+        assert!(check_export_path(&dir.path().join(alias)).is_err());
+    }
+}
+
+#[test]
+fn oversized_serialized_data_cannot_replace_readable_history() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(HISTORY);
+    let mut board = Board::load_from(&path).unwrap();
+    board.add(reference()).unwrap();
+    let original = fs::read(&path).unwrap();
+    let limit = original.len() as u64;
+    board.runs.push(reference());
+    assert!(save(&path, &board, limit).is_err());
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
 fn stale_writers_lock_contention_and_corruption_preserve_saved_data() {
     let dir = tempdir().unwrap();
     let path = dir.path().join(HISTORY);

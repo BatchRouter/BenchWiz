@@ -1,7 +1,13 @@
 use super::super::Meter;
+use super::Worker;
 use libloading::os::windows::{LOAD_LIBRARY_SEARCH_SYSTEM32, Library};
+use serde::{Deserialize, Serialize};
 use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use std::io::{Read, Write};
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
 use std::ptr::{from_mut, null_mut};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 type Handle = *mut c_void;
@@ -14,6 +20,124 @@ const TILES: u32 = 4;
 const LANES_PER_WARP: u32 = 32;
 const PER_THREAD: usize = 16;
 const SECONDS: f64 = 4.5;
+
+const MARKER: &str = "BENCHWIZ_PRIVATE_TENSOR_WORKER_V1";
+const PREFIX: &str = "BenchWiz-CUDA ";
+const GRACE: Duration = Duration::from_millis(500);
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Serialize, Deserialize)]
+enum Event {
+    Progress(f32, f64),
+    Done(Result<(f64, String), String>),
+}
+
+fn emit(event: Event) -> Result<(), String> {
+    let json = serde_json::to_string(&event).map_err(|e| e.to_string())?;
+    writeln!(std::io::stderr(), "{PREFIX}{json}").map_err(|e| e.to_string())
+}
+
+// Called before creating the window, or from the exact ignored hardware test.
+// The parent keeps stdin open for the duration of the test. EOF requests a
+// normal cleanup, even when the parent itself disappears.
+pub(crate) fn worker() -> Option<Result<(), String>> {
+    if std::env::var_os(MARKER).as_deref() != Some(std::ffi::OsStr::new("1")) {
+        return None;
+    }
+    let meter = Meter::default();
+    let stop = meter.stop.clone();
+    Some((|| {
+        std::thread::Builder::new()
+            .name("tensor-stop".into())
+            .spawn(move || {
+                let _ = std::io::stdin().read(&mut [0]);
+                stop.store(true, Ordering::Relaxed);
+            })
+            .map_err(|e| e.to_string())?;
+        emit(Event::Done(measure(&meter)))
+    })())
+}
+
+fn command() -> Result<Command, String> {
+    let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+    if cfg!(test) {
+        cmd.args([
+            "--exact",
+            "desktop::extended::tests::native_workloads",
+            "--ignored",
+            "--nocapture",
+        ]);
+    } else {
+        cmd.arg("desktop");
+    }
+    cmd.env(MARKER, "1")
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null());
+    Ok(cmd)
+}
+
+// A driver can block in initialization, synchronization or context teardown.
+// Keep all three out of the parent process, including the validation readback.
+pub(super) fn supervise(ctx: &Meter) -> Result<(f64, String), String> {
+    monitor(ctx, command()?)
+}
+
+fn monitor(ctx: &Meter, mut cmd: Command) -> Result<(f64, String), String> {
+    ctx.check()?;
+    let io = |e| format!("CUDA worker: {e}");
+    let output = tempfile::NamedTempFile::new().map_err(io)?;
+    let mut reader = output.reopen().map_err(io)?;
+    let mut child = Worker(
+        cmd.stderr(output.reopen().map_err(io)?)
+            .spawn()
+            .map_err(io)?,
+    );
+    drop(cmd);
+    let start = Instant::now();
+    let mut pending = Vec::new();
+    let mut result = None;
+    loop {
+        let status = child.0.try_wait().map_err(io)?;
+        if ctx.cancelled() || start.elapsed() >= TIMEOUT {
+            drop(child.0.stdin.take());
+            let stop = Instant::now();
+            while stop.elapsed() < GRACE && child.0.try_wait().map_err(io)?.is_none() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            // Worker kills and reaps a child still blocked in the driver.
+            ctx.check()?;
+            return Err("CUDA worker timed out after 30 seconds.".into());
+        }
+        if output.as_file().metadata().map_err(io)?.len() > 64 * 1024 {
+            return Err("Excessive CUDA worker output.".into());
+        }
+        Read::by_ref(&mut reader)
+            .take(64 * 1024)
+            .read_to_end(&mut pending)
+            .map_err(io)?;
+        if let Some(end) = pending.iter().rposition(|b| *b == b'\n') {
+            for line in pending[..end].split(|b| *b == b'\n') {
+                if let Some(data) = line.strip_prefix(PREFIX.as_bytes()) {
+                    match serde_json::from_slice(data)
+                        .map_err(|e| format!("CUDA worker report: {e}"))?
+                    {
+                        Event::Progress(fraction, rate) => ctx.update(fraction, rate),
+                        Event::Done(outcome) => result = Some(outcome),
+                    }
+                }
+            }
+            pending.drain(..=end);
+        }
+        if let Some(status) = status {
+            if !status.success() {
+                return Err(format!("CUDA worker exited unexpectedly ({status})."));
+            }
+            return result.ok_or("CUDA worker returned no result.")?;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
 
 fn check(code: ResultCode, call: &str) -> Result<(), String> {
     if code == 0 {
@@ -44,7 +168,7 @@ impl Drop for Context {
     }
 }
 
-pub(super) fn measure(ctx: &Meter) -> Result<(f64, String), String> {
+fn measure(ctx: &Meter) -> Result<(f64, String), String> {
     // SAFETY: Load only the system CUDA driver. Every symbol uses its CUDA
     // Driver API signature for Windows x64, with a matching version suffix.
     // The library stays loaded until after the private context is destroyed.
@@ -205,15 +329,51 @@ pub(super) fn measure(ctx: &Meter) -> Result<(f64, String), String> {
                 if elapsed.as_secs_f64() >= SECONDS {
                     break throughput;
                 }
-                ctx.update((elapsed.as_secs_f64() / SECONDS) as f32, throughput);
+                emit(Event::Progress(
+                    (elapsed.as_secs_f64() / SECONDS) as f32,
+                    throughput,
+                ))?;
                 last = elapsed;
             }
         };
         validate()?;
-        ctx.update(1.0, rate);
         Ok((
             rate,
             format!("{model} · CUDA Tensor Cores · FP16 in, FP32 accumulation"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Exercise the real child lifecycle without loading a driver. The child
+    // deliberately ignores EOF so that cancellation must force termination.
+    #[test]
+    fn cancellation_bounds_a_blocked_driver() {
+        if std::env::var_os(MARKER).is_some() {
+            std::thread::sleep(Duration::from_secs(15));
+            return;
+        }
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args([
+            "--exact",
+            "desktop::extended::media::tensor::tests::cancellation_bounds_a_blocked_driver",
+        ])
+        .env(MARKER, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null());
+        let meter = Meter::default();
+        let stop = meter.stop.clone();
+        let cancel = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            stop.store(true, Ordering::Relaxed);
+        });
+        let start = Instant::now();
+        let result = monitor(&meter, cmd);
+        cancel.join().unwrap();
+        assert_eq!(result.unwrap_err(), "Cancelled");
+        assert!(start.elapsed() < Duration::from_secs(5));
     }
 }
