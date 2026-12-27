@@ -226,3 +226,19 @@ fn hardware_lock_is_independent_of_history_and_released_after_a_run() {
     drop(reservation);
     assert!(second.reserve_hardware().is_ok());
 }
+
+#[test]
+fn new_names_with_direction_marks_are_refused_and_saved_ones_still_load() {
+    let mut run = reference();
+    run.name = "Lin\u{200f}".into();
+    assert!(run.validate().is_err());
+
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("history.json");
+    let board = Board {
+        runs: vec![run],
+        ..Board::default()
+    };
+    std::fs::write(&path, serde_json::to_vec_pretty(&board).unwrap()).unwrap();
+    assert_eq!(Board::load_from(&path).unwrap().runs[0].name, "Lin");
+}

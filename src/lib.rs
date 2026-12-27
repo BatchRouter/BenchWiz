@@ -141,8 +141,9 @@ fn execute(action: Action, name: &'static str) -> AppResult<()> {
     let report = Report::new(mode, sampling, benchmarks);
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     if sampling.json {
-        serde_json::to_writer_pretty(&mut stdout, &report)?;
-        writeln!(stdout)?;
+        // JSON leaves DEL and the C1 controls as they are, and a terminal can act on them.
+        let json = serde_json::to_string_pretty(&report)?;
+        writeln!(stdout, "{}", wiz_base::json_text::escape_controls(json))?;
     } else {
         report.write_text(&mut stdout)?;
     }
