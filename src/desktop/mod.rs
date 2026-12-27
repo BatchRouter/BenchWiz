@@ -1,5 +1,6 @@
 mod board;
 mod engine;
+mod extended;
 mod gpu;
 mod lab;
 mod results;
@@ -25,6 +26,10 @@ const START: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COM
 const EXPORT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(Modifiers::COMMAND, Key::E);
 
 pub fn run() -> Result<(), String> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let Some(result) = extended::tensor_worker() {
+        return result;
+    }
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../../assets/benchwiz.rgba");
     wiz_ui::start::run(
         "BenchWiz",

@@ -24,9 +24,11 @@ pub fn name(index: usize) -> &'static str {
     }
 }
 
-pub fn description(index: usize) -> &'static str {
+pub fn description(index: usize, preset: Preset) -> &'static str {
     if index < 7 {
         engine::DESCRIPTIONS[index]
+    } else if preset == Preset::Extreme {
+        super::gpu::EXTREME_DESCRIPTIONS[index - 7]
     } else {
         super::gpu::DESCRIPTIONS[index - 7]
     }
@@ -271,9 +273,7 @@ impl Session {
             Some(Err("Requires an OpenGL graphics driver.".into()))
         } else {
             ui.ctx().request_repaint();
-            let result = gpu
-                .show(ui, rect, index - 7, 8., self.preset.resolution())
-                .transpose();
+            let result = gpu.show(ui, rect, index - 7, self.preset).transpose();
             let (f, v) = gpu.stats();
             self.sample(f, v);
             result
@@ -295,6 +295,19 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extreme_only_changes_graphics_workloads() {
+        for i in 0..10 {
+            let standard = description(i, Preset::Ultra);
+            assert_eq!(standard, description(i, Preset::Hd));
+            assert_eq!(standard, description(i, Preset::Qhd));
+            assert_eq!(standard != description(i, Preset::Extreme), i >= 7);
+        }
+        assert_eq!(Preset::Extreme.seconds(), 20);
+        for preset in [Preset::Hd, Preset::Qhd, Preset::Ultra] {
+            assert_eq!(preset.seconds(), 8);
+        }
+    }
     #[test]
     fn failed_stage_cannot_rank_but_does_not_discard_successes() {
         let mut test = Session::new([true; 10], Preset::Qhd, 1);

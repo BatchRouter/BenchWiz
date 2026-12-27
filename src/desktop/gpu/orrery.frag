@@ -5,6 +5,12 @@ const vec3 ion = vec3(0.028, 0.79, 1.0);
 const vec3 violet = vec3(0.51, 0.061, 1.0);
 const vec3 gold = vec3(1.0, 0.32, 0.033);
 
+#ifdef EXTREME
+const int bounces = 4;
+#else
+const int bounces = 3;
+#endif
+
 vec3 stars(vec2 p, float scale, float threshold) {
     vec2 cell = p * scale;
     float seed = hash(floor(cell));
@@ -55,6 +61,14 @@ vec3 field(vec3 p) {
         vec2 join = abs(track) - vec2(0.018, 0.047);
         float ring = length(max(join,0.0)) + min(max(join.x,join.y),0.0) - 0.012;
         float cable = length(track - vec2(0.083, 0)) - 0.009;
+#ifdef EXTREME
+        // Twin helical light guides wind around the edge of each track.
+        // The small angular pitch keeps the distance estimate conservative.
+        float twist = 9.0 * atan(q.z, q.x) + 2.8 * t;
+        vec2 winding = vec2(0.014 * cos(twist), 0.053 * sin(twist));
+        vec2 guide = track - vec2(0.087, 0.0);
+        cable = 0.84 * (min(length(guide - winding), length(guide + winding)) - 0.007);
+#endif
         float moon = min(length(q - vec3(radius,0,0)) - 0.173, length(q + vec3(radius,0,0)) - 0.088);
         if (ring < hit.x) hit.xy = vec2(ring, 1.0 + layer);
         if (moon < hit.x) hit.xy = vec2(moon, 4.0 + layer);
@@ -129,12 +143,12 @@ vec3 metal(vec3 p, vec3 ray, vec3 n, float id) {
     return c;
 }
 
-void main() {
+vec3 orrery(vec2 pixel) {
     vec3 eye = vec3(0.82 * sin(0.66*t), 0.45 * sin(0.8*t), -4.78 + 0.31 * cos(0.96*t));
-    vec3 ray = camera(-eye) * normalize(vec3(screen, 1.90));
+    vec3 ray = camera(-eye) * normalize(vec3(pixel, 1.90));
     vec3 c = vec3(0);
     float energy = 1.0;
-    for (int bounce = 0; bounce < 3; ++bounce) {
+    for (int bounce = 0; bounce < bounces; ++bounce) {
         float d = max(0.0, length(eye) - 2.15);
         float glow = 0.0;
         vec3 hit = vec3(1);
@@ -155,7 +169,26 @@ void main() {
         energy *= hit.y == 0.0 ? 0.76 : 0.51;
         ray = reflect(ray, n);
         eye = p + n * 0.003;
-        if (bounce == 2) c += energy * cosmos(ray);
+        if (bounce == bounces - 1) c += energy * cosmos(ray);
     }
+    return c;
+}
+
+void main() {
+#ifdef EXTREME
+    // Rotated four-sample grid. The four rays have distinct x and y values
+    // so even edges parallel to the pixel axes get four coverage levels.
+    const vec2 offsets[4] = vec2[4](
+        vec2(-0.375, -0.125), vec2(0.125, -0.375),
+        vec2(0.375, 0.125), vec2(-0.125, 0.375)
+    );
+    vec3 c = vec3(0);
+    for (int i = 0; i < 4; ++i) {
+        c += orrery(screen + offsets[i] / 1080.0);
+    }
+    c *= 0.25;
+#else
+    vec3 c = orrery(screen);
+#endif
     color = vec4(finishColor(c, screen), 1);
 }

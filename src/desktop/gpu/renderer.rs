@@ -18,6 +18,7 @@ struct Scene {
 #[derive(Default)]
 pub(super) struct Renderer {
     resolution: [u32; 2],
+    extreme: bool,
     target: Option<glow::Framebuffer>,
     color: Option<glow::Renderbuffer>,
     depth: Option<glow::Renderbuffer>,
@@ -34,12 +35,13 @@ fn check(gl: &Context) -> Result<(), String> {
     }
 }
 
-fn program(gl: &Context, vertex: &str, fragment: &str) -> Result<Scene, String> {
+fn program(gl: &Context, vertex: &str, fragment: &str, extreme: bool) -> Result<Scene, String> {
     let version = if gl.version().is_embedded {
         "#version 300 es\nprecision highp float;\nprecision highp int;"
     } else {
         "#version 330 core"
     };
+    let variant = if extreme { "#define EXTREME 1\n" } else { "" };
     unsafe {
         let program = gl.create_program()?;
         let link = || {
@@ -48,7 +50,7 @@ fn program(gl: &Context, vertex: &str, fragment: &str) -> Result<Scene, String> 
                 (glow::FRAGMENT_SHADER, fragment),
             ] {
                 let shader = gl.create_shader(stage)?;
-                gl.shader_source(shader, &format!("{version}\n{COMMON}\n{source}"));
+                gl.shader_source(shader, &format!("{version}\n{variant}{COMMON}\n{source}"));
                 gl.compile_shader(shader);
                 if !gl.get_shader_compile_status(shader) {
                     let log = gl.get_shader_info_log(shader);
@@ -131,7 +133,8 @@ impl Renderer {
                 ));
             }
             for (vertex, fragment) in SHADERS {
-                self.scenes.push(program(gl, vertex, fragment)?);
+                self.scenes
+                    .push(program(gl, vertex, fragment, self.extreme)?);
             }
             check(gl)
         }
@@ -160,7 +163,13 @@ impl Renderer {
             if scene == 2 {
                 gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.008, 0.06, 0.068, 1.0]);
                 gl.clear_buffer_f32_slice(glow::DEPTH, 0, &[1.0]);
-                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 90, 320 * 240);
+                // Six sectors per crystal. Extreme adds two more beveled bands.
+                let (vertices, pillars) = if self.extreme {
+                    (162, 640 * 480)
+                } else {
+                    (90, 320 * 240)
+                };
+                gl.draw_arrays_instanced(glow::TRIANGLES, 0, vertices, pillars);
             } else {
                 gl.draw_arrays(glow::TRIANGLES, 0, 3);
             }
@@ -196,9 +205,10 @@ pub(super) fn paint(
         let result = (|| {
             // A preset change replaces the entire target before timing starts.
             // Release old storage first so memory use stays bounded on small GPUs.
+            // Both 4K presets use the same target size but different programs.
             if renderer
                 .as_ref()
-                .is_some_and(|r| r.resolution != sample.resolution)
+                .is_some_and(|r| r.resolution != sample.resolution || r.extreme != sample.extreme)
                 && let Some(old) = renderer.take()
             {
                 old.destroy(gl);
@@ -206,6 +216,7 @@ pub(super) fn paint(
             if renderer.is_none() {
                 let mut new = Renderer {
                     resolution: sample.resolution,
+                    extreme: sample.extreme,
                     ..Renderer::default()
                 };
                 if let Err(error) = new.init(gl) {
