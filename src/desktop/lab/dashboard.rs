@@ -50,9 +50,14 @@ impl Lab {
                 color,
             );
         };
+        let extreme = self.preset == Preset::Extreme;
         text(
             -72.,
-            "BENCHWIZ   /   HARDWARE SUITE",
+            if extreme {
+                "BENCHWIZ   /   4K EXTREME"
+            } else {
+                "BENCHWIZ   /   HARDWARE SUITE"
+            },
             11.5,
             fonts::BRAND,
             green,
@@ -66,11 +71,19 @@ impl Lab {
         );
         text(
             5.,
-            &format!(
-                "10 tests    ·    3 live {} scenes    ·    ~{} min",
-                self.preset.label(),
-                self.passes()
-            ),
+            &if extreme {
+                format!(
+                    "10 tests    ·    3 × {} s at 4K    ·    ~{} min",
+                    self.preset.seconds(),
+                    2 * self.passes()
+                )
+            } else {
+                format!(
+                    "10 tests    ·    3 live {} scenes    ·    ~{} min",
+                    self.preset.label(),
+                    self.passes()
+                )
+            },
             if compact { 13. } else { 15. },
             fonts::REGULAR,
             Color32::from_rgb(210, 223, 215),
@@ -173,6 +186,9 @@ impl Lab {
                             0 => format!("{} threads   ·   3 tests", self.system.threads),
                             1 => "Bandwidth & random access".into(),
                             2 => "Synced write & cached read".into(),
+                            _ if self.preset == Preset::Extreme => {
+                                format!("4K Extreme   ·   3 × {} s", self.preset.seconds())
+                            }
                             _ => {
                                 let [w, h] = self.preset.resolution();
                                 format!("3 scenes   ·   {w} × {h}")
@@ -293,7 +309,11 @@ impl Lab {
                     if g == 3 {
                         ui.colored_label(
                             tint(ui, g),
-                            format!("{}   /   8 measured seconds per scene", self.preset.label()),
+                            format!(
+                                "{}   /   {} measured seconds per scene",
+                                self.preset.label(),
+                                self.preset.seconds()
+                            ),
                         );
                     }
                 });
@@ -305,7 +325,7 @@ impl Lab {
                                 ui.set_min_width(196.);
                                 wiz_ui::checkbox(ui, &mut self.selected[i], session::name(i));
                             });
-                            ui.colored_label(p.muted, session::description(i));
+                            ui.colored_label(p.muted, session::description(i, self.preset));
                         });
                     });
                 }

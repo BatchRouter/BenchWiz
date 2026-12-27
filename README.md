@@ -2,7 +2,7 @@
 <h1 align="center">BenchWiz</h1>
 <p align="center">Benchmark CPU, GPU, memory and storage, compare scores, or time commands and file I/O.</p>
 
-Run ten hardware tests with live 3D scenes at 1080p, 1440p or 4K. Repeat a selection up to five times, compare medians and check consistency. [Hardware guide and scoring](HARDWARE.md).
+Run ten hardware tests with live 3D scenes at 1080p, 1440p or 4K. The 0.5 preview adds **Extreme** for a heavier 4K workload with supersampling, more reflections and denser geometry. Repeat a selection up to five times, compare medians and check consistency. [Hardware guide and scoring](HARDWARE.md).
 
 ## Install
 

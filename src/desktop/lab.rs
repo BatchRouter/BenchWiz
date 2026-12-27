@@ -63,8 +63,13 @@ impl Lab {
             ui.colored_label(p.muted, "GPU");
             for preset in Preset::ALL {
                 let [w, h] = preset.resolution();
+                let hint = if preset == Preset::Extreme {
+                    "4K with extra rays, reflections and four times the pillars. Expect lower FPS and sustained GPU load. Ranked separately.".to_owned()
+                } else {
+                    format!("Render at {w} × {h}, regardless of window size")
+                };
                 ui.selectable_value(&mut self.preset, preset, preset.label())
-                    .on_hover_text(format!("Render at {w} × {h}, regardless of window size"));
+                    .on_hover_text(format!("{hint}\n{} measured seconds per scene", preset.seconds()));
             }
             ui.add_space(10.);
             ui.separator();
@@ -338,7 +343,7 @@ impl Lab {
                 ui.colored_label(p.muted, format!("Test {}/{}", job.step + 1, job.len()));
             });
         });
-        ui.colored_label(p.muted, session::description(i));
+        ui.colored_label(p.muted, session::description(i, job.preset));
         ui.add_space(9.);
         let available = ui.available_size();
         let size = vec2(available.x, (available.y - 96.).max(60.));
@@ -441,7 +446,11 @@ impl Lab {
                     ui.colored_label(p.muted, GROUPS[g]);
                 } else {
                     let [w, h] = job.preset.resolution();
-                    ui.colored_label(p.muted, format!("{w} × {h}"));
+                    if job.preset == Preset::Extreme {
+                        ui.colored_label(p.warning, "4K Extreme");
+                    } else {
+                        ui.colored_label(p.muted, format!("{w} × {h}"));
+                    }
                     if frames > 0 {
                         ui.separator();
                         ui.colored_label(p.text, format!("{frames} frames"));

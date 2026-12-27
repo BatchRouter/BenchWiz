@@ -9,6 +9,7 @@ use eframe::{
 };
 
 mod renderer;
+use super::board::Preset;
 use renderer::Renderer;
 
 pub const NAMES: [&str; 3] = ["Ember Strait", "Ion Orrery", "Verdant Array"];
@@ -16,6 +17,11 @@ pub const DESCRIPTIONS: [&str; 3] = [
     "Fly between volcanic cliffs over rippling water at sunset.",
     "Trace polished orbital rings, glowing moons and their reflections.",
     "Light 76,800 moving hexagonal pillars with a depth buffer.",
+];
+pub const EXTREME_DESCRIPTIONS: [&str; 3] = [
+    "Trace two rays per pixel through eroded cliffs, shadows and sea foam.",
+    "Trace four rays per pixel with deeper reflections and extra lighting.",
+    "Illuminate 307,200 faceted crystals with 12 moving lights.",
 ];
 
 #[derive(Default)]
@@ -34,6 +40,7 @@ struct State {
 struct Sample {
     scene: usize,
     resolution: [u32; 2],
+    extreme: bool,
     duration: f64,
     elapsed: f64,
     frames: u64,
@@ -80,15 +87,14 @@ impl Gpu {
         ui: &mut egui::Ui,
         rect: egui::Rect,
         scene: usize,
-        seconds: f32,
-        resolution: [u32; 2],
+        preset: Preset,
     ) -> Result<Option<f64>, String> {
-        if scene >= NAMES.len() || !seconds.is_finite() || seconds <= 0.0 {
-            return Err("Invalid GPU scene or duration.".into());
+        if scene >= NAMES.len() {
+            return Err("Invalid GPU scene.".into());
         }
-        if !matches!(resolution, [1920, 1080] | [2560, 1440] | [3840, 2160]) {
-            return Err("Choose a 1080p, 1440p or 4K GPU preset.".into());
-        }
+        let resolution = preset.resolution();
+        let extreme = preset == Preset::Extreme;
+        let seconds = preset.seconds();
         let mut state = self.state.lock().unwrap();
         if let Some(error) = &state.error {
             return Err(error.clone());
@@ -96,6 +102,7 @@ impl Gpu {
         let sample = state.sample.get_or_insert_with(|| Sample {
             scene,
             resolution,
+            extreme,
             duration: f64::from(seconds),
             elapsed: 0.0,
             frames: 0,
@@ -105,6 +112,7 @@ impl Gpu {
         });
         if sample.scene != scene
             || sample.resolution != resolution
+            || sample.extreme != extreme
             || sample.duration != f64::from(seconds)
         {
             return Err("The GPU test settings changed during a run.".into());

@@ -14,6 +14,7 @@ fn hardware_navigation_and_actions_fit_compact_and_wide_windows() {
     wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut lab = Lab {
         selected: [true; 10],
+        preset: Preset::Extreme,
         ..Lab::default()
     };
     for width in [
@@ -29,6 +30,8 @@ fn hardware_navigation_and_actions_fit_compact_and_wide_windows() {
             "Leaderboard",
             "Tools",
             "Customize",
+            "Extreme",
+            "4K",
             "Run full test",
             "Run CPU tests",
             "Run GPU tests",
@@ -129,6 +132,9 @@ fn individual_report_summary_shows_rates_and_excludes_mismatched_comparisons() {
         passes.to_vec(),
     );
     let mut other = run.clone();
+    other.preset = Preset::Extreme;
+    assert_eq!(other.preset.resolution(), run.preset.resolution());
+    assert!(!comparable(&other, &run));
     other.preset = Preset::Hd;
     assert!(!comparable(&other, &run));
     other.preset = run.preset;

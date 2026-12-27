@@ -72,6 +72,69 @@ fn ranking_uses_only_complete_runs_and_preserves_indices() {
 }
 
 #[test]
+fn extreme_and_standard_4k_keep_separate_rankings_after_upgrade() {
+    let dir = tempdir().unwrap();
+    let old = dir.path().join(LEGACY_HISTORY);
+    let path = dir.path().join(HISTORY);
+    let mut standard = reference();
+    standard.preset = Preset::Ultra;
+    let mut extreme = standard.clone();
+    extreme.preset = Preset::Extreme;
+    assert_eq!(standard.preset.resolution(), extreme.preset.resolution());
+    assert_eq!(standard.preset.seconds(), 8);
+    assert_eq!(extreme.preset.seconds(), 20);
+    let legacy = serde_json::json!({"suite": Suite::V2, "runs": [standard]}).to_string();
+    fs::write(&old, &legacy).unwrap();
+    let mut board = Board::load_from(&path).unwrap();
+    assert_eq!(board.runs, [standard.clone()]);
+    assert!(!path.exists());
+    assert!(board.add(standard.clone()).is_err());
+    assert!(!path.exists());
+    board.add(extreme.clone()).unwrap();
+    let mut loaded = Board::load_from(&path).unwrap();
+    assert_eq!(loaded.runs, [extreme, standard.clone()]);
+    assert_eq!(loaded.ranking(Preset::Extreme, 1), [0]);
+    assert_eq!(loaded.ranking(Preset::Ultra, 1), [1]);
+    assert_eq!(loaded.runs[1].score(), Some(1000));
+    loaded.remove(1).unwrap();
+    assert_eq!(Board::load_from(&path).unwrap().runs.len(), 1);
+    assert_eq!(fs::read_to_string(&old).unwrap(), legacy);
+    assert!(standard.export(&old).is_err());
+    fs::write(&path, "broken").unwrap();
+    assert!(Board::load_from(&path).is_err());
+}
+
+#[test]
+fn extreme_shares_require_the_new_suite_and_legacy_shares_still_round_trip() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join(HISTORY);
+    let share = dir.path().join("share.json");
+    let mut board = Board::load_from(&path).unwrap();
+    for (preset, version, wrong) in [
+        (Preset::Ultra, Suite::V2, Suite::V3),
+        (Preset::Extreme, Suite::V3, Suite::V2),
+    ] {
+        let mut run = reference();
+        run.preset = preset;
+        run.export(&share).unwrap();
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(&share).unwrap()).unwrap();
+        assert_eq!(data["suite"], serde_json::json!(version));
+        data["suite"] = serde_json::json!(wrong);
+        fs::write(&share, data.to_string()).unwrap();
+        assert!(board.import(&share).is_err());
+        run.export(&share).unwrap();
+        board.import(&share).unwrap();
+        assert!(board.runs[0].imported);
+        assert_eq!(board.runs[0].preset, preset);
+    }
+    let bad = serde_json::json!({"suite": Suite::V2, "runs": board.runs});
+    let other = tempdir().unwrap();
+    fs::write(other.path().join(LEGACY_HISTORY), bad.to_string()).unwrap();
+    assert!(Board::load_from(&other.path().join(HISTORY)).is_err());
+}
+
+#[test]
 fn medians_and_stability_require_every_pass() {
     let mut run = reference();
     assert_eq!(run.consistency(0), None);

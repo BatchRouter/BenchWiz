@@ -420,7 +420,7 @@ impl Lab {
                     }
                 })
                 .response
-                .on_hover_text("Same tests, GPU resolution and pass count");
+                .on_hover_text("Same tests, GPU preset and pass count");
         });
         ui.add_space(6.);
         let wide = ui.available_width() > 720.;
@@ -519,7 +519,7 @@ impl Lab {
                     );
                 }
                 resp.on_hover_ui(|ui| {
-                    ui.label(session::description(i));
+                    ui.label(session::description(i, run.preset));
                     ui.label(format!("Reference  {} {}", BASE[i], UNITS[i]));
                     if repeated {
                         for (n, pass) in run.passes.iter().enumerate() {
@@ -563,9 +563,9 @@ impl Lab {
                 });
             });
         }
-        ui.colored_label(p.muted,"Higher is better. A system score needs all ten tests. Compare runs at the same resolution.");
+        ui.colored_label(p.muted,"Higher is better. A system score needs all ten tests. Compare runs with the same GPU preset and pass count.");
         ui.collapsing("How scores work",|ui| {
-            ui.label("BenchWiz v2 divides each median rate by its reference, marked at the center of the bar. It takes the geometric mean within each component, then the geometric mean of those four ratios × 1,000. Each component has equal weight. The references define a fixed scale.");
+            ui.label("BenchWiz divides each median rate by its reference, marked at the center of the bar. It takes the geometric mean within each component, then the geometric mean of those four ratios × 1,000. Each component has equal weight. The references define a fixed scale.");
             for (i,v) in BASE.iter().enumerate() { ui.label(format!("{}   ·   {v} {}",session::name(i),UNITS[i])); }
         });
     }
