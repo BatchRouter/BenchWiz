@@ -85,7 +85,7 @@ BenchWiz divides each rate by the reference above, takes the geometric mean with
 
 Only complete runs qualify for the overall ranking. Choose the same preset and pass count on the leaderboard to compare runs. The comparison menu also requires the same test selection. A failed pass leaves that test incomplete and prevents a system score. The earlier 720p preview used a different suite and its files stay separate. A partial run can still earn scores for completed components. Debug builds have separate files and a separate suite ID. History holds up to 1,000 runs. Open a report and confirm **Remove** to free space. If another window changes history, export any unsaved result, reload history and import the saved copy.
 
-On the first successful history change, the 0.5 preview carries your 0.4 results into a new file and leaves the original `history-v2.json` unchanged. The two histories then evolve independently. Export and import JSON to transfer later runs. Standard results use the v2 sharing format. Extreme results require v3 support.
+On the first successful history change, BenchWiz 0.5 carries your 0.4 results into a new file and leaves the original `history-v2.json` unchanged. The two histories then evolve independently. Export and import JSON to transfer later runs. Standard results use the v2 sharing format. Extreme results require v3 support.
 
 | Platform | Release history |
 | --- | --- |
