@@ -155,7 +155,7 @@ impl Run {
         run
     }
 
-    fn summarize(&mut self) {
+    pub(super) fn summarize(&mut self) {
         self.values = std::array::from_fn(|i| {
             if !self.selected[i] || !matches!(self.passes.len(), 1 | 3 | 5) {
                 return None;
@@ -184,7 +184,7 @@ impl Run {
         Some(100. * (worst / best))
     }
 
-    fn validate(&self) -> Result<(), String> {
+    pub(super) fn validate(&self) -> Result<(), String> {
         if !valid_label(&self.name, 48) {
             return Err("Use a profile name with 1–48 printable characters.".into());
         }
@@ -252,6 +252,9 @@ impl Run {
             .and_then(|name| name.to_str())
             .is_some_and(|name| {
                 name.eq_ignore_ascii_case("history-v1.json")
+                    || name.eq_ignore_ascii_case("advanced-v1.json")
+                    || name.eq_ignore_ascii_case("advanced-v1-debug.json")
+                    || name.eq_ignore_ascii_case("advanced.lock")
                     || name.eq_ignore_ascii_case("history-v1-debug.json")
                     || name.eq_ignore_ascii_case("history-v2.json")
                     || name.eq_ignore_ascii_case("history-v2-debug.json")
@@ -442,7 +445,7 @@ impl Board {
     }
 }
 
-fn history_path() -> Result<PathBuf, String> {
+pub(super) fn history_path() -> Result<PathBuf, String> {
     #[cfg(windows)]
     let root = env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -458,7 +461,11 @@ fn history_path() -> Result<PathBuf, String> {
     Ok(root.join("BenchWiz").join(HISTORY))
 }
 
-fn read<T: serde::de::DeserializeOwned>(file: File, path: &Path, limit: u64) -> Result<T, String> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(
+    file: File,
+    path: &Path,
+    limit: u64,
+) -> Result<T, String> {
     if !file
         .metadata()
         .map_err(|error| error.to_string())?
@@ -481,7 +488,7 @@ fn read<T: serde::de::DeserializeOwned>(file: File, path: &Path, limit: u64) -> 
         .map_err(|error| format!("Invalid BenchWiz file {}. {error}", path.display()))
 }
 
-fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {
+pub(super) fn save(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())

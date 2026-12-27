@@ -1,7 +1,7 @@
 use super::*;
 use eframe::egui::{Sense, WidgetInfo, WidgetType};
 
-fn date(at: u64) -> String {
+pub(super) fn date(at: u64) -> String {
     let Ok(t) = time::OffsetDateTime::from_unix_timestamp(at as i64) else {
         return "Unknown date".into();
     };
@@ -180,6 +180,10 @@ impl Lab {
         let ranked = self.page == Page::Ranking;
         ui.horizontal_wrapped(|ui| {
             heading(ui, if ranked { "Leaderboard" } else { "Run history" }, 26.);
+            if ui.add(Button::quiet(Icon::Scan, "Advanced")).clicked() {
+                self.open_extended_history(ranked);
+                return;
+            }
             ui.add_space(10.);
             wiz_ui::checkbox(ui, &mut self.local_only, "Local only");
             if ui
@@ -235,10 +239,7 @@ impl Lab {
                         20.,
                     );
                     ui.add_space(8.);
-                    if ui
-                        .add(Button::primary(Icon::Play, "Run full test"))
-                        .clicked()
-                    {
+                    if ui.add(Button::primary(Icon::Play, "Standard 10")).clicked() {
                         self.start([true; 10]);
                     }
                     ui.add_space(32.);

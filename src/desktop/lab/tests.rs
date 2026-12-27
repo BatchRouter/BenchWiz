@@ -26,13 +26,15 @@ fn hardware_navigation_and_actions_fit_compact_and_wide_windows() {
         let mut controls = vec![];
         for label in [
             "Benchmarks",
+            "Advanced",
             "History",
             "Leaderboard",
             "Tools",
             "Customize",
             "Extreme",
             "4K",
-            "Run full test",
+            "Standard 10",
+            "Run all 27",
             "Run CPU tests",
             "Run GPU tests",
             "Run Memory tests",
@@ -59,6 +61,41 @@ fn hardware_navigation_and_actions_fit_compact_and_wide_windows() {
                 );
             }
             controls.push(r);
+        }
+    }
+}
+
+#[test]
+fn advanced_picker_fits_compact_and_wide_windows() {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut lab = Lab {
+        page: Page::Advanced,
+        ..Lab::default()
+    };
+    for width in [590., 945., 970., 1130., 1300.] {
+        let _ = ctx.run_ui(frame(width), |ui| lab.draw(ui));
+        let out = ctx.run_ui(frame(width), |ui| lab.draw(ui));
+        let tree = out.platform_output.accesskit_update.unwrap();
+        for label in [
+            "Run selected (17)",
+            "Run all 27",
+            "Clear",
+            "All",
+            "Run DirectX 12",
+            "Run Vulkan",
+        ] {
+            let bounds = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .and_then(|(_, n)| n.bounds())
+                .unwrap_or_else(|| panic!("missing {label} at {width}"));
+            assert!(
+                bounds.x0 >= 0. && bounds.x1 <= f64::from(width),
+                "{label} at {width}: {bounds:?}"
+            );
         }
     }
 }

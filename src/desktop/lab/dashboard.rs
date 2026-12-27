@@ -71,19 +71,10 @@ impl Lab {
         );
         text(
             5.,
-            &if extreme {
-                format!(
-                    "10 tests    ·    3 × {} s at 4K    ·    ~{} min",
-                    self.preset.seconds(),
-                    2 * self.passes()
-                )
-            } else {
-                format!(
-                    "10 tests    ·    3 live {} scenes    ·    ~{} min",
-                    self.preset.label(),
-                    self.passes()
-                )
-            },
+            &format!(
+                "27 tests    ·    7 graphics runs    ·    ~{} min",
+                (if extreme { 4 } else { 3 }) * self.passes()
+            ),
             if compact { 13. } else { 15. },
             fonts::REGULAR,
             Color32::from_rgb(210, 223, 215),
@@ -93,17 +84,16 @@ impl Lab {
             ui,
             Rect::from_min_size(at, vec2(166., 43.)),
             Icon::Play,
-            "Run full test",
+            "Run all 27",
             green,
             Color32::from_rgb(18, 34, 20),
         )
-        .on_hover_text(format!(
-            "Uses up to 64 CPU threads and writes up to {} MiB of temporary data. Escape cancels.",
-            320 * self.passes()
-        ))
+        .on_hover_text(
+            "Run 10 standard and 17 advanced tests. Advanced graphics use fixed 1440p. Missing features are skipped. Escape cancels.",
+        )
         .clicked()
         {
-            self.start([true; 10]);
+            self.run_combined();
         }
         if action(
             ui,
@@ -116,6 +106,19 @@ impl Lab {
         .clicked()
         {
             self.page = Page::Customize;
+        }
+        if action(
+            ui,
+            Rect::from_min_size(at + vec2(336., 0.), vec2(155., 43.)),
+            Icon::Scan,
+            "Standard 10",
+            Color32::from_rgb(37, 49, 44),
+            Color32::WHITE,
+        )
+        .on_hover_text("Run just the original CPU, memory, storage and OpenGL suite for a standard system score.")
+        .clicked()
+        {
+            self.start([true; 10]);
         }
     }
 

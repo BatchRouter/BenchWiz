@@ -1,5 +1,6 @@
 mod board;
 mod engine;
+mod extended;
 mod gpu;
 mod lab;
 mod results;
