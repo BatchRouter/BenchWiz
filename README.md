@@ -8,11 +8,11 @@ Open **BenchWiz** from the app menu or run `bwiz desktop`. To build from source,
 
 ## Install the stable release
 
-**[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.0/BenchWiz-Setup.ewz)**
+**[Download the universal installer for BenchWiz (.ewz)](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.1/BenchWiz-Setup.ewz)**
 
 Windows, macOS and Linux, on x64 and ARM64.
 
-Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.0/SHA256SUMS)
+Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.1/SHA256SUMS)
 
 
 ---
@@ -26,7 +26,7 @@ scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket
 **macOS and Linux · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/BenchWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.5.0
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/BenchWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.5.1
 ```
 
 <details>
@@ -36,18 +36,18 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/BenchWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.5.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.5.1
 ```
 
 The standalone Windows installer creates the BenchWiz Start menu shortcut and adds the install directory to your user PATH. Open a new terminal, or pass `-NoPath` when you want to manage PATH yourself. Add `${XDG_BIN_HOME:-$HOME/.local/bin}` to `PATH` on macOS and Linux to run `bwiz` by name. With Rust installed, run `cargo install --locked --path .` from a checkout to install into Cargo's binary directory.
 
-The scripts are also in each release: [install.sh](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.0/install.sh) and [install.ps1](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.0/install.ps1).
+The scripts are also in each release: [install.sh](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.1/install.sh) and [install.ps1](https://github.com/BatchRouter/BenchWiz/releases/download/v0.5.1/install.ps1).
 
 </details>
 
 ### Downloads
 
-The table lists the files for [BenchWiz 0.5.1](https://github.com/BatchRouter/BenchWiz/releases/tag/v0.5.1). Until it is published, use the [latest stable release](https://github.com/BatchRouter/BenchWiz/releases/latest) or the pinned installer commands above.
+The table lists the files for [BenchWiz 0.5.1](https://github.com/BatchRouter/BenchWiz/releases/tag/v0.5.1).
 
 | System | Installer | Without installing |
 | --- | --- | --- |
