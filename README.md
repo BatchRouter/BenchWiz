@@ -104,6 +104,8 @@ The [startup and file I/O measurements](research/startup-and-io/README.md) inclu
 
 ## Build from source
 
+The desktop uses DesignWiz for the interface. Keep the `wiz-ui` and `winit` revisions together when updating the lockfile. Record the BenchWiz build and graphics backend when comparing runs.
+
 Use Rust 1.92 or later and the native linker for your target. On Linux, desktop builds need development libraries for EGL, OpenGL, X11, Wayland and xkbcommon. The desktop uses X11 or Wayland with OpenGL and the desktop file chooser portal. Run these commands from the repository root.
 
 ```sh
