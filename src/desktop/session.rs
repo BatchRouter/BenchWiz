@@ -1,6 +1,6 @@
 //! The UI owns the test queue. One worker or one GL scene may be active at a time.
 use super::{
-    board::{Preset, Run},
+    board::{Preset, Run, valid_rate},
     engine,
     gpu::Gpu,
 };
@@ -207,7 +207,7 @@ impl Session {
         let i = self.current();
         let pass = self.pass();
         match result {
-            Ok(x) if x.is_finite() && x > 0. => {
+            Ok(x) if valid_rate(i, x) => {
                 self.passes[pass - 1][i] = Some(x);
                 self.values[i] = Some(x);
             }
@@ -355,6 +355,30 @@ mod tests {
         assert_eq!(run.consistency(4), None);
         assert_eq!(run.group(1), None);
     }
+    #[test]
+    fn invalid_rate_leaves_the_other_measurements_saveable() {
+        let mut session = Session::new([true; 10], Preset::Qhd, 3);
+        for pass in 0..3 {
+            for (i, rate) in super::super::board::BASE.into_iter().enumerate() {
+                let invalid = pass == 1 && i == 7;
+                session.advance(Ok(if invalid { rate * 10_001. } else { rate }));
+            }
+        }
+        let system = System {
+            cpu: "CPU".into(),
+            gpu: "GPU".into(),
+            ..System::default()
+        };
+        let run = session.result(&system, "Test".into());
+        run.validate().unwrap();
+        assert_eq!(session.errors.len(), 1);
+        assert!(session.errors[0].contains("Pass 2"));
+        assert_eq!(run.passes[1][7], None);
+        assert_eq!(run.score(), None);
+        assert_eq!(run.group(3), None);
+        assert_eq!(run.group(0), Some(1000));
+    }
+
     #[test]
     fn groups_cover_the_suite_exactly_once() {
         for i in 0..10 {
