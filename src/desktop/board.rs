@@ -121,6 +121,11 @@ fn now() -> u64 {
         .as_secs()
 }
 
+// Use the history format's rate bounds while collecting passes as well as on import.
+pub(super) fn valid_rate(index: usize, rate: f64) -> bool {
+    (0.000_001..=10_000.).contains(&(rate / BASE[index]))
+}
+
 fn valid_label(text: &str, limit: usize) -> bool {
     !text.trim().is_empty()
         && text.chars().count() <= limit
@@ -174,7 +179,7 @@ impl Run {
             }
             let mut rates = [0.; 5];
             for (slot, pass) in rates.iter_mut().zip(&self.passes) {
-                *slot = pass[i]?;
+                *slot = pass[i].filter(|&rate| valid_rate(i, rate))?;
             }
             let measured = &mut rates[..self.passes.len()];
             measured.sort_unstable_by(f64::total_cmp);
@@ -215,8 +220,7 @@ impl Run {
         for (pass, rates) in self.passes.iter().enumerate() {
             for (index, value) in rates.iter().enumerate() {
                 if let Some(rate) = value
-                    && (!self.selected[index]
-                        || !(0.000_001..=10_000.).contains(&(rate / BASE[index])))
+                    && (!self.selected[index] || !valid_rate(index, *rate))
                 {
                     return Err(format!(
                         "Invalid measurement {} in pass {}.",
