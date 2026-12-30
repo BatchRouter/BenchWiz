@@ -135,6 +135,22 @@ fn extreme_shares_require_the_new_suite_and_legacy_shares_still_round_trip() {
 }
 
 #[test]
+fn invalid_outliers_cannot_hide_behind_a_valid_median() {
+    for invalid in [0., f64::NAN, f64::INFINITY, 0.000_000_1, 10_001.] {
+        let mut run = reference();
+        run.passes = vec![BASE.map(Some); 3];
+        run.passes[1][7] = Some(invalid * BASE[7]);
+        run.summarize();
+        assert!(run.validate().is_err());
+        assert_eq!(run.values[7], None);
+        assert_eq!(run.consistency(7), None);
+        assert_eq!(run.group(3), None);
+        assert_eq!(run.group(0), Some(1000));
+        assert_eq!(run.score(), None);
+    }
+}
+
+#[test]
 fn medians_and_stability_require_every_pass() {
     let mut run = reference();
     assert_eq!(run.consistency(0), None);
