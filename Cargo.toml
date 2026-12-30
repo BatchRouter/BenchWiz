@@ -1,6 +1,6 @@
 [package]
 name = "benchwiz"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 rust-version = "1.92"
 description = "Benchmark hardware, compare command runtimes and measure temporary-file I/O"
